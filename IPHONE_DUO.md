@@ -148,12 +148,18 @@ there is nothing to fix.
 The deployment target is not the problem. It is iOS 17.0, and both APIs above
 sit behind an `if #available` check; nothing needs raising.
 
-**CI is the problem.** The workflow runs `macos-26`, which carries Xcode 26.
-`ReservedRegion` is iOS 27.1, and Apple states the full-screen experience
-requires Xcode 27.1 — so none of this compiles on the current runner. Adopting
-any of it means moving the workflow to a macOS 27 image first, and that is a
-change nothing else in the repo needs and that will want a run of its own to
-prove.
+**The toolchain blocks one item, and only one.** The workflow runs `macos-26`,
+which carries Xcode 26. `ReservedRegion` is iOS 27.1, and Apple states the
+full-screen experience requires Xcode 27.1, so that part cannot be built here
+yet — and not by changing a label either: GitHub publishes no macOS 27 runner
+image at the time of writing. `macos-26` *is* `macos-latest`. So `ReservedRegion`
+waits on GitHub shipping an image, which is outside this project's control.
+
+What that leaves is better news than it sounds. `NavigationSplitView`, size
+classes and `ConcentricRectangle` are all iOS 16–26 and build on Xcode 26
+today. The large win — a persistent list beside the detail — is not blocked at
+all; only the room map's edge-to-edge inset is. The map can keep using
+`safeAreaInsets` until the image exists, which is what it does now.
 
 Two consequences worth planning for rather than discovering:
 
@@ -175,19 +181,20 @@ Two consequences worth planning for rather than discovering:
 
 1. **`ConcentricRectangle`** on the photo and card corners. Cheapest, helps
    every device, needs no new runner.
-2. **Move CI to macOS 27**, on its own, so a toolchain failure is not tangled
-   up with a layout change.
-3. **`NavigationSplitView`** for the inventory. The large win, and the one the
-   existing `Route` enum has already paid for.
-4. **The map beside the list**, with selection going both ways.
-5. **The storage outline** in the sidebar.
-6. **The split box editor.**
-7. **Fold-mid-edit testing**, continuously from step 3 onward rather than at the
+2. **`NavigationSplitView`** for the inventory. The large win, the one the
+   existing `Route` enum has already paid for, and — now that the runner
+   question is settled — not blocked by anything.
+3. **The map beside the list**, with selection going both ways.
+4. **The storage outline** in the sidebar.
+5. **The split box editor.**
+6. **Fold-mid-edit testing**, continuously from step 2 onward rather than at the
    end.
+7. **`ReservedRegion`** on the map, once a runner image carries Xcode 27.1.
 8. **Tent mode**, if the rest has landed and it still seems as good an idea as
    it does now.
 
-Steps 1 and 2 are mechanical. Step 3 is where the product changes.
+Step 1 is mechanical. Step 2 is where the product changes, and nothing before
+step 7 is waiting on Apple or GitHub.
 
 ## What this proposal is not
 
