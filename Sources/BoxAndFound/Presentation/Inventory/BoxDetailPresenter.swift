@@ -73,6 +73,7 @@ final class BoxDetailPresenter: Presenter {
                 imageURL: photoURL,
                 itemCount: InventoryCopy.itemCount(box.items.count),
                 takenNote: InventoryCopy.takenNote(box.items.filter(\.isTaken).count),
+                tags: Tags.normalise(box.tags),
                 items: box.items.map { item in
                     BoxDetailViewState.ItemRow(
                         id: item.id,
@@ -84,7 +85,8 @@ final class BoxDetailPresenter: Presenter {
                         // and an item nobody has taken is already here.
                         canAskBack: item.isTaken
                             && item.takenBy != nil
-                            && item.takenBy != userID
+                            && item.takenBy != userID,
+                        tagLine: InventoryCopy.tagLine(item.tags)
                     )
                 },
                 emptyMessage: box.items.isEmpty ? InventoryCopy.emptyBox : nil,

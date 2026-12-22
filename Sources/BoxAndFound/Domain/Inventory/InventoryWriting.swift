@@ -19,7 +19,8 @@ protocol InventoryWriting: Sendable {
         icon: String,
         location: String?,
         roomID: String?,
-        imageURL: String?
+        imageURL: String?,
+        tags: [String]
     ) async throws(InventoryFailure) -> Box
     func updateBox(id: String, changes: BoxChanges) async throws(InventoryFailure)
     func deleteBox(id: String) async throws(InventoryFailure)

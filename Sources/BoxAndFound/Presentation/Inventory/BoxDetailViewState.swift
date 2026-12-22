@@ -15,6 +15,10 @@ struct BoxDetailViewState: Equatable {
         /// Offered only for an item someone else took. Asking yourself for
         /// something back is not a feature.
         let canAskBack: Bool
+        /// This item's tags on one line — "winter · fragile" — or nil when it
+        /// has none. Already worded, because `InventoryCopy` owns the
+        /// separator and a view should not be choosing punctuation.
+        let tagLine: String?
     }
 
     /// The sheet for asking an item back.
@@ -35,6 +39,11 @@ struct BoxDetailViewState: Equatable {
         let imageURL: URL?
         let itemCount: String
         let takenNote: String?
+        /// The box's own tags, read-only here — editing them is the editor's
+        /// job. The derived "taken" tag is deliberately not among them: the
+        /// line above already says how many are out, and a chip repeating it
+        /// would read as a tag someone chose.
+        let tags: [String]
         let items: [ItemRow]
         /// Shown in place of the list when the box has nothing in it.
         let emptyMessage: String?

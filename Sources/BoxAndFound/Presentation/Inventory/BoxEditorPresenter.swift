@@ -18,6 +18,10 @@ final class BoxEditorPresenter: Presenter {
         var isTaken: Bool
         var takenAt: String?
         var takenBy: String?
+        var tags: [String] = []
+        /// What is half-typed in this row's tag field, kept here rather than
+        /// in the view: a draft is state the presenter owns like any other.
+        var tagDraft: String = ""
     }
 
     private let householdID: String
@@ -40,6 +44,10 @@ final class BoxEditorPresenter: Presenter {
     private var roomID: String?
     private var items: [EditorItem] = []
     private var newItemName = ""
+    /// Kept normalised at all times, so what the view draws is what would be
+    /// written and the save-time comparison is like for like.
+    private var tags: [String] = []
+    private var tagDraft = ""
 
     /// The photo already on the box, once signed.
     private var existingPhotoURL: URL?
@@ -78,17 +86,24 @@ final class BoxEditorPresenter: Presenter {
                 .init(key: $0, symbol: BoxSymbols.symbol(forIconKey: $0), isSelected: $0 == icon)
             },
             rooms: roomOptions,
-            items: items.map {
-                .init(
-                    id: $0.id,
-                    name: $0.name,
-                    quantity: $0.quantity,
-                    quantityLabel: $0.quantity > 1 ? "×\($0.quantity)" : nil,
-                    isTaken: $0.isTaken
+            items: items.map { item in
+                BoxEditorViewState.ItemRow(
+                    id: item.id,
+                    name: item.name,
+                    quantity: item.quantity,
+                    quantityLabel: item.quantity > 1 ? "×\(item.quantity)" : nil,
+                    isTaken: item.isTaken,
+                    tags: Self.chips(item.tags),
+                    tagDraft: item.tagDraft,
+                    isTagFieldVisible: item.tags.count < Tags.maxCount
                 )
             },
             newItemName: newItemName,
             photo: photo,
+            tags: Self.chips(tags),
+            tagDraft: tagDraft,
+            isTagFieldVisible: tags.count < Tags.maxCount,
+            tagLimitNote: tags.count >= Tags.maxCount ? InventoryCopy.tagLimitNote : nil,
             saveTitle: boxID == nil ? "Create box" : "Save changes",
             // A box with no name is unfindable in a list sorted by name.
             isSaveEnabled: !isSaving && !name.trimmed.isEmpty,
@@ -112,6 +127,10 @@ final class BoxEditorPresenter: Presenter {
                 isSelected: $0.id == roomID
             )
         }
+    }
+
+    private static func chips(_ tags: [String]) -> [BoxEditorViewState.TagChip] {
+        tags.map { BoxEditorViewState.TagChip(label: $0) }
     }
 
     private var photo: BoxEditorViewState.Photo {
@@ -148,6 +167,50 @@ final class BoxEditorPresenter: Presenter {
         items[index].name = value
     }
 
+    // MARK: - Tags
+    //
+    // A tag on a box and a tag on an item are the same kind of thing and have
+    // to be typed the same way, so these are mirrored per item rather than
+    // being two different designs. Android shares one `TagEditor` between its
+    // box editor and item sheet for the same reason.
+
+    func tagDraftChanged(_ value: String) { tagDraft = value }
+
+    /// Commits what is typed: the Add button, or Return.
+    ///
+    /// Commas split, because that is how the field is labelled and how the
+    /// web's and Android's read — "fragile, winter" typed in one go is two
+    /// tags. Normalising the concatenation is what caps the count and drops a
+    /// duplicate.
+    func tagCommitted() {
+        guard !tagDraft.trimmed.isEmpty else { return }
+        tags = Tags.normalise(tags + Tags.normalise(typed: tagDraft))
+        tagDraft = ""
+    }
+
+    /// Case-insensitively, because that is how two tags are judged the same.
+    func tagRemoved(_ label: String) {
+        tags.removeAll { $0.caseInsensitiveCompare(label) == .orderedSame }
+    }
+
+    func itemTagDraftChanged(_ id: String, to value: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].tagDraft = value
+    }
+
+    func itemTagCommitted(_ id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let draft = items[index].tagDraft
+        guard !draft.trimmed.isEmpty else { return }
+        items[index].tags = Tags.normalise(items[index].tags + Tags.normalise(typed: draft))
+        items[index].tagDraft = ""
+    }
+
+    func itemTagRemoved(_ id: String, _ label: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].tags.removeAll { $0.caseInsensitiveCompare(label) == .orderedSame }
+    }
+
     func itemQuantityChanged(_ id: String, by delta: Int) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].quantity = max(1, items[index].quantity + delta)
@@ -175,6 +238,11 @@ final class BoxEditorPresenter: Presenter {
 
     func saveTapped() async {
         guard !isSaving, !name.trimmed.isEmpty else { return }
+        // A tag typed and not committed is still a tag someone meant to add.
+        // Tapping Save in a toolbar does not reliably blur a text field on
+        // iOS, so saving commits for itself.
+        tagCommitted()
+        for item in items { itemTagCommitted(item.id) }
         isSaving = true
         notice = nil
         defer { isSaving = false }
@@ -223,6 +291,7 @@ final class BoxEditorPresenter: Presenter {
             location = box.location ?? ""
             icon = BoxIcons.normalise(box.icon)
             roomID = box.roomID
+            tags = Tags.normalise(box.tags)
             items = box.items.map {
                 EditorItem(
                     id: $0.id,
@@ -231,7 +300,8 @@ final class BoxEditorPresenter: Presenter {
                     quantity: $0.quantity,
                     isTaken: $0.isTaken,
                     takenAt: $0.takenAt,
-                    takenBy: $0.takenBy
+                    takenBy: $0.takenBy,
+                    tags: Tags.normalise($0.tags)
                 )
             }
             existingPhotoURL = await imageURLs.resolve(box.imageURL)
@@ -258,7 +328,8 @@ final class BoxEditorPresenter: Presenter {
             icon: icon,
             location: location.trimmed.nilIfEmpty,
             roomID: roomID,
-            imageURL: uploadedPath
+            imageURL: uploadedPath,
+            tags: tags
         )
         let plan = ItemSync.plan(
             existing: [],
@@ -278,6 +349,9 @@ final class BoxEditorPresenter: Presenter {
             changes.location = .set(location.trimmed.nilIfEmpty)
         }
         if roomID != box?.roomID { changes.roomID = .set(roomID) }
+        // Both sides normalised, so reopening the editor over a row another
+        // client wrote loosely does not rewrite the column for nothing.
+        if tags != Tags.normalise(box?.tags ?? []) { changes.tags = .set(tags) }
         if let uploadedPath {
             changes.imageURL = .set(uploadedPath)
         } else if photoCleared, box?.imageURL != nil {
@@ -302,7 +376,8 @@ final class BoxEditorPresenter: Presenter {
                 quantity: $0.quantity,
                 isTaken: $0.isTaken,
                 takenAt: $0.takenAt,
-                takenBy: $0.takenBy
+                takenBy: $0.takenBy,
+                tags: $0.tags
             )
         }
     }

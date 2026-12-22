@@ -29,6 +29,7 @@ struct BoxEditorView: View {
                 Section { centredProgress }
             } else {
                 detailsSection(state)
+                tagsSection(state)
                 photoSection(state)
                 itemsSection(state)
                 actionsSection(state)
@@ -118,6 +119,77 @@ struct BoxEditorView: View {
         .padding(.vertical, 4)
     }
 
+    /// The box's own tags: what it carries, and a field for another.
+    ///
+    /// Built from a list row, an `HStack` and a `Capsule` — the pieces
+    /// `TagFlow` was written for after two horizontal `ScrollView`s laid the
+    /// tag bar out correctly and drew nothing at all.
+    private func tagsSection(_ state: BoxEditorViewState) -> some View {
+        Section("Tags") {
+            if !state.tags.isEmpty {
+                TagFlow {
+                    ForEach(state.tags) { tag in
+                        chip(tag.label, symbol: "xmark", label: "Remove tag \(tag.label)") {
+                            presenter.tagRemoved(tag.label)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            if state.isTagFieldVisible {
+                HStack {
+                    TextField(
+                        InventoryCopy.tagFieldPrompt,
+                        text: binding(state.tagDraft, presenter.tagDraftChanged)
+                    )
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onSubmit { presenter.tagCommitted() }
+
+                    // Named rather than "Add", which the item section already
+                    // uses: two buttons with one label are ambiguous to a
+                    // screen reader and to a UI test.
+                    Button("Add tag") { presenter.tagCommitted() }
+                        .disabled(state.tagDraft.trimmed.isEmpty)
+                }
+            } else if let note = state.tagLimitNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(Color.bfTextMuted)
+            }
+        }
+    }
+
+    /// A tag, as a single button rather than a label with a button inside it.
+    ///
+    /// Nesting a button in a list row's button is a hit-testing coin toss in
+    /// SwiftUI, and there is no Mac here to flip it on: the whole chip does
+    /// the one thing its glyph says it does, which is what Android's input
+    /// chips do too.
+    private func chip(
+        _ text: String,
+        symbol: String,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(text)
+                    .font(.caption.weight(.medium))
+                Image(systemName: symbol)
+                    .font(.caption2)
+                    .foregroundStyle(Color.bfTextMuted)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color.bfSurface2))
+            .foregroundStyle(Color.bfText)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
     @ViewBuilder
     private func photoSection(_ state: BoxEditorViewState) -> some View {
         Section("Photo") {
@@ -166,31 +238,60 @@ struct BoxEditorView: View {
     private func itemsSection(_ state: BoxEditorViewState) -> some View {
         Section("Items") {
             ForEach(state.items) { item in
-                HStack(spacing: 8) {
-                    TextField(
-                        "Item",
-                        text: binding(item.name) { presenter.itemNameChanged(item.id, to: $0) }
-                    )
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        TextField(
+                            "Item",
+                            text: binding(item.name) { presenter.itemNameChanged(item.id, to: $0) }
+                        )
 
-                    Stepper(
-                        value: Binding(
-                            get: { item.quantity },
-                            set: { presenter.itemQuantityChanged(item.id, by: $0 - item.quantity) }
-                        ),
-                        in: 1...999
-                    ) {
-                        Text(item.quantityLabel ?? "×1")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.bfTextMuted)
-                            .monospacedDigit()
+                        Stepper(
+                            value: Binding(
+                                get: { item.quantity },
+                                set: { presenter.itemQuantityChanged(item.id, by: $0 - item.quantity) }
+                            ),
+                            in: 1...999
+                        ) {
+                            Text(item.quantityLabel ?? "×1")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.bfTextMuted)
+                                .monospacedDigit()
+                        }
+                        .fixedSize()
+
+                        if item.isTaken {
+                            Image(systemName: "circle.dashed")
+                                .font(.caption2)
+                                .foregroundStyle(Color.bfTextMuted)
+                                .accessibilityLabel("Taken")
+                        }
                     }
-                    .fixedSize()
 
-                    if item.isTaken {
-                        Image(systemName: "circle.dashed")
-                            .font(.caption2)
-                            .foregroundStyle(Color.bfTextMuted)
-                            .accessibilityLabel("Taken")
+                    if !item.tags.isEmpty {
+                        TagFlow(spacing: 6, lineSpacing: 6) {
+                            ForEach(item.tags) { tag in
+                                chip(
+                                    tag.label,
+                                    symbol: "xmark",
+                                    label: "Remove tag \(tag.label) from \(item.name)"
+                                ) {
+                                    presenter.itemTagRemoved(item.id, tag.label)
+                                }
+                            }
+                        }
+                    }
+
+                    if item.isTagFieldVisible {
+                        TextField(
+                            InventoryCopy.itemTagFieldPrompt,
+                            text: binding(item.tagDraft) {
+                                presenter.itemTagDraftChanged(item.id, to: $0)
+                            }
+                        )
+                        .font(.caption)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onSubmit { presenter.itemTagCommitted(item.id) }
                     }
                 }
             }

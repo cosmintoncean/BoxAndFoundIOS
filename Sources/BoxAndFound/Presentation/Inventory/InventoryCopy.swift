@@ -10,6 +10,30 @@ enum InventoryCopy {
     static let noBoxes = "No boxes in this household yet."
     static let emptyBox = "Nothing in this box yet."
 
+    /// Said where the tag field used to be, once the cap is reached.
+    ///
+    /// The number comes from `Tags.maxCount` rather than the sentence, so the
+    /// copy cannot drift from the rule all three clients share.
+    static let tagLimitNote = "\(Tags.maxCount) tags is the limit. Remove one to add another."
+
+    /// What the tag field offers, and the comma that separates two of them.
+    static let tagFieldPrompt = "e.g. fragile, winter"
+
+    /// The same field on an item row, where there is less width and the row
+    /// already says what it is about.
+    static let itemTagFieldPrompt = "Tag this item"
+
+    /// An item's tags on a screen that only reads them.
+    ///
+    /// Joined into one line rather than drawn as chips: these sit inside a row
+    /// that is itself a button, and a wrapping layout nested in a button in a
+    /// stack is exactly the arrangement that cost this project two blank tag
+    /// bars. A line of muted text cannot fail to draw.
+    static func tagLine(_ tags: [String]) -> String? {
+        let list = Tags.normalise(tags)
+        return list.isEmpty ? nil : list.joined(separator: " \u{00B7} ")
+    }
+
     static func noResults(for term: String) -> String {
         "Nothing matches \u{201C}\(term)\u{201D}."
     }

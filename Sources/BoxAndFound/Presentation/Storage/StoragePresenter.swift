@@ -307,7 +307,13 @@ final class StoragePresenter: Presenter {
                             position: ItemSync.nextPosition(after: existing),
                             isTaken: false,
                             takenAt: nil,
-                            takenBy: nil
+                            takenBy: nil,
+                            // Nothing tags a loose item yet: the box editor is
+                            // the only place tags are typed, and it edits a
+                            // box's items rather than a container's. The tag
+                            // bar already counts them, so this is a read side
+                            // waiting for a write side.
+                            tags: []
                         ),
                     ]
                 )

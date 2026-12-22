@@ -16,7 +16,8 @@ struct ItemSyncTests {
         quantity: Int = 1,
         position: Int = 0,
         isTaken: Bool = false,
-        takenBy: String? = nil
+        takenBy: String? = nil,
+        tags: [String] = []
     ) -> BoxItem {
         BoxItem(
             id: id,
@@ -25,7 +26,8 @@ struct ItemSyncTests {
             position: position,
             isTaken: isTaken,
             takenAt: isTaken ? "2026-01-01T00:00:00Z" : nil,
-            takenBy: takenBy
+            takenBy: takenBy,
+            tags: tags
         )
     }
 
@@ -271,5 +273,65 @@ struct UploadPathTests {
         #expect(InventoryWriteRepository.safeExtension("") == "jpg")
         #expect(InventoryWriteRepository.safeExtension("...") == "jpg")
         #expect(InventoryWriteRepository.safeExtension("12345") == "jpg")
+    }
+
+    // MARK: - Tags
+    //
+    // The column is shared with the web and Android clients, so what matters
+    // here is not only that a tag is written but that an unchanged one is not:
+    // a diff that rewrites tags on every save is the churn this file exists to
+    // prevent, one column over.
+
+    @Test("A new item's tags are written, normalised")
+    func insertNormalisesTags() {
+        let plan = plan([], [DraftItem(name: "Scarf", tags: [" #Fragile ", "winter", "fragile"])])
+        #expect(plan.inserts.count == 1)
+        // De-duplicated case-insensitively, first spelling kept, # stripped.
+        #expect(plan.inserts[0].tags == ["Fragile", "winter"])
+    }
+
+    /// The column is `not null default '{}'`, so an untagged insert carries an
+    /// empty array rather than nothing at all.
+    @Test("An untagged new item is written with an empty list")
+    func insertWithoutTagsIsEmptyList() {
+        let plan = plan([], [DraftItem(name: "Scarf")])
+        #expect(plan.inserts[0].tags == [])
+    }
+
+    @Test("Tagging an existing item writes only its tags")
+    func taggingWritesOnlyTags() {
+        let rows = [existing("i1", "Scarf")]
+        let plan = plan(rows, [DraftItem(id: "i1", name: "Scarf", tags: ["winter"])])
+        #expect(plan.updates.count == 1)
+        #expect(plan.updates[0].tags == ["winter"])
+        #expect(plan.updates[0].name == nil)
+        #expect(plan.updates[0].quantity == nil)
+    }
+
+    @Test("Removing every tag writes an empty list, not a null")
+    func untaggingWritesEmptyList() {
+        let rows = [existing("i1", "Scarf", tags: ["winter"])]
+        let plan = plan(rows, [DraftItem(id: "i1", name: "Scarf", tags: [])])
+        #expect(plan.updates[0].tags == [])
+    }
+
+    /// Reopening the editor over a row the web wrote loosely must not rewrite
+    /// the column for nothing — both sides are normalised before comparison.
+    @Test("A difference only of case or spacing is not a write")
+    func equivalentTagsAreNotAWrite() {
+        let rows = [existing("i1", "Scarf", tags: ["Winter", "fragile"])]
+        let plan = plan(rows, [DraftItem(id: "i1", name: "Scarf", tags: [" winter ", "#Fragile"])])
+        // "winter" differs from "Winter" only by case, so normalisation keeps
+        // the stored spelling and the lists compare equal.
+        #expect(plan.isEmpty)
+    }
+
+    /// Order is meaningful in a `text[]`, and the editor can reorder chips, so
+    /// a reorder is a real change rather than a false negative.
+    @Test("Reordering tags is a write")
+    func reorderingTagsIsAWrite() {
+        let rows = [existing("i1", "Scarf", tags: ["winter", "fragile"])]
+        let plan = plan(rows, [DraftItem(id: "i1", name: "Scarf", tags: ["fragile", "winter"])])
+        #expect(plan.updates[0].tags == ["fragile", "winter"])
     }
 }

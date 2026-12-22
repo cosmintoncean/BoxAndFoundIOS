@@ -122,6 +122,38 @@ final class InventoryFlowUITests: UITestCase {
         XCTAssertTrue(app.staticTexts["1 item"].exists, "Its item did not save with it")
     }
 
+    /// The whole round trip for a tag: typed in the editor, written, and back
+    /// out in the bar the box list filters by.
+    ///
+    /// Worth driving end to end rather than unit-testing the presenter alone,
+    /// because the write passes through `FixtureInventory.updateBox`, which
+    /// rebuilt a `Box` from scratch and silently dropped the column — and
+    /// nothing noticed until a test like this one saved a box and watched its
+    /// tags disappear.
+    func testTaggingABoxReachesTheTagBar() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+        app.staticTexts["Winter Clothes"].tap()
+        app.buttons["Edit"].tap()
+
+        let field = app.textFields["e.g. fragile, winter"]
+        XCTAssertTrue(scroll(to: field, in: app), "The tag field never came into view")
+        field.tap()
+        field.typeText("fragile")
+        app.buttons["Add tag"].tap()
+
+        assertVisible(app.buttons["Remove tag fragile"], "The chip never appeared in the editor")
+
+        app.buttons["Save changes"].tap()
+        assertVisible(
+            app.navigationBars["Winter Clothes"],
+            "The editor never popped back to the box"
+        )
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        assertVisible(app.buttons["fragile"], "The new tag never reached the tag bar")
+    }
+
     /// A box with no name cannot be found in a list sorted by name, so the
     /// editor refuses to save one. Worth checking on the real control, since a
     /// disabled button is a common thing to get wrong in a form.

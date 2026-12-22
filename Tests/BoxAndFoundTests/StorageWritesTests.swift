@@ -36,9 +36,10 @@ private final class StubWriter: InventoryWriting, @unchecked Sendable {
         icon: String,
         location: String?,
         roomID: String?,
-        imageURL: String?
+        imageURL: String?,
+        tags: [String]
     ) async throws(InventoryFailure) -> Box {
-        Box(id: "box", name: name)
+        Box(id: "box", name: name, tags: tags)
     }
 
     func updateBox(id: String, changes: BoxChanges) async throws(InventoryFailure) {}

@@ -8,6 +8,9 @@ struct DraftItem: Equatable, Sendable {
     var isTaken: Bool = false
     var takenAt: String?
     var takenBy: String?
+    /// Whatever the editor is holding, raw. The diff normalises it, so a
+    /// caller does not have to remember to.
+    var tags: [String] = []
 }
 
 /// A row to create. Position is assigned by the diff, not by the caller.
@@ -18,6 +21,7 @@ struct ItemInsert: Equatable, Sendable {
     let isTaken: Bool
     let takenAt: String?
     let takenBy: String?
+    let tags: [String]
 }
 
 /// A field in a patch. Absent means "leave it alone"; `.set(nil)` means
@@ -44,9 +48,13 @@ struct ItemUpdate: Equatable, Sendable {
     var quantity: Int?
     var position: Int?
     var taken: TakenChange?
+    /// The whole list, not a delta: `text[]` has no append, and two members
+    /// editing the same item's tags is not a conflict worth a merge — the last
+    /// save wins, as it does for the name.
+    var tags: [String]?
 
     var isEmpty: Bool {
-        name == nil && quantity == nil && position == nil && taken == nil
+        name == nil && quantity == nil && position == nil && taken == nil && tags == nil
     }
 }
 
@@ -90,6 +98,9 @@ enum ItemSync {
             let name = draft.name.trimmed
             // A quantity below one is a typo, not an instruction to remove.
             let quantity = max(draft.quantity, 1)
+            // Normalised on both sides of the comparison below, so retyping
+            // "Fragile" over "fragile" is not a write.
+            let tags = Tags.normalise(draft.tags)
 
             guard let id = draft.id, let current = existingByID[id] else {
                 plan.inserts.append(
@@ -99,7 +110,8 @@ enum ItemSync {
                         position: index,
                         isTaken: draft.isTaken,
                         takenAt: draft.isTaken ? (draft.takenAt ?? now()) : nil,
-                        takenBy: draft.isTaken ? (draft.takenBy ?? currentUserID) : nil
+                        takenBy: draft.isTaken ? (draft.takenBy ?? currentUserID) : nil,
+                        tags: tags
                     )
                 )
                 continue
@@ -116,6 +128,7 @@ enum ItemSync {
                     by: draft.isTaken ? currentUserID : nil
                 )
             }
+            if tags != Tags.normalise(current.tags) { update.tags = tags }
             if !update.isEmpty { plan.updates.append(update) }
         }
 

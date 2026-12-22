@@ -47,7 +47,8 @@ struct InventoryWriteRepository: InventoryWriting {
         icon: String,
         location: String?,
         roomID: String?,
-        imageURL: String?
+        imageURL: String?,
+        tags: [String]
     ) async throws(InventoryFailure) -> Box {
         try await run {
             let body: [String: AnyJSON] = [
@@ -57,6 +58,7 @@ struct InventoryWriteRepository: InventoryWriting {
                 "location": json(location?.trimmed.nilIfEmpty),
                 "room_id": json(roomID),
                 "image_url": json(imageURL),
+                "tags": tagArray(tags),
             ]
             // Writes still go through the compatibility view while this client
             // only makes boxes. The view is auto-updatable and its
@@ -86,6 +88,11 @@ struct InventoryWriteRepository: InventoryWriting {
             put(&body, "location", changes.location)
             put(&body, "room_id", changes.roomID)
             put(&body, "image_url", changes.imageURL)
+            // Not through `put`, which writes a null for a cleared field. The
+            // column is `not null default '{}'`, so no tags is an empty array.
+            if case .set(let value) = changes.tags {
+                body["tags"] = tagArray(value ?? [])
+            }
             _ = try await client.from("boxes").update(body).eq("id", value: id).execute()
         }
     }
@@ -178,6 +185,7 @@ struct InventoryWriteRepository: InventoryWriting {
                     body["taken_at"] = json(taken.at)
                     body["taken_by"] = json(taken.by)
                 }
+                if let tags = update.tags { body["tags"] = tagArray(tags) }
                 _ = try await client
                     .from("box_items")
                     .update(body)
@@ -195,6 +203,7 @@ struct InventoryWriteRepository: InventoryWriting {
                         "taken": .bool(insert.isTaken),
                         "taken_at": json(insert.takenAt),
                         "taken_by": json(insert.takenBy),
+                        "tags": tagArray(insert.tags),
                     ]
                 }
                 _ = try await client.from("box_items").insert(rows).execute()
@@ -296,6 +305,18 @@ struct InventoryWriteRepository: InventoryWriting {
 
     private func json(_ value: String?) -> AnyJSON {
         value.map { AnyJSON.string($0) } ?? .null
+    }
+
+    /// Named apart from `json` rather than overloading it: an overload taking
+    /// `[String]` beside one taking `String?` is the kind of ambiguity that
+    /// resolves to the wrong one quietly.
+    ///
+    /// Normalised here as well as in the presenter. This is the last place the
+    /// list passes through before Postgres, and the column is shared with two
+    /// other clients — a stray "#fragile " written from here would read as a
+    /// different tag everywhere else.
+    private func tagArray(_ tags: [String]) -> AnyJSON {
+        .array(Tags.normalise(tags).map { AnyJSON.string($0) })
     }
 
     private func put(_ body: inout [String: AnyJSON], _ column: String, _ change: FieldChange<String>) {

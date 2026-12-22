@@ -116,6 +116,22 @@ struct BoxDetailView: View {
 
                 summary(box)
 
+                // Top-level in the stack, where the proposed width is a real
+                // number. `TagFlow` needs one to decide where to wrap, and a
+                // box with six tags has to wrap.
+                if !box.tags.isEmpty {
+                    TagFlow(spacing: 6, lineSpacing: 6) {
+                        ForEach(box.tags, id: \.self) { tag in
+                            Text(tag)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(Color.bfSurface2))
+                                .foregroundStyle(Color.bfText)
+                        }
+                    }
+                }
+
                 if let message = box.emptyMessage {
                     Text(message)
                         .font(.subheadline)
@@ -224,9 +240,22 @@ struct BoxDetailView: View {
                         .frame(width: 14)
                 }
 
-                Text(item.name)
-                    .foregroundStyle(item.isTaken ? Color.bfTextMuted : Color.bfText)
-                    .strikethrough(item.isTaken, color: .bfTextMuted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                        .foregroundStyle(item.isTaken ? Color.bfTextMuted : Color.bfText)
+                        .strikethrough(item.isTaken, color: .bfTextMuted)
+
+                    // A line of text rather than chips: this row is itself a
+                    // button, and a wrapping layout nested in a button in a
+                    // stack is the arrangement that drew nothing twice. The
+                    // editor is where tags are chips, because there they are
+                    // each tappable.
+                    if let tagLine = item.tagLine {
+                        Text(tagLine)
+                            .font(.caption2)
+                            .foregroundStyle(Color.bfTextMuted)
+                    }
+                }
 
                 Spacer(minLength: 0)
 

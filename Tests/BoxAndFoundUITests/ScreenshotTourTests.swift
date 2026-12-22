@@ -78,6 +78,24 @@ final class ScreenshotTourTests: UITestCase {
         shoot("06-box-editor-items")
     }
 
+    /// The tag editor on a box that already carries one, so the chips, the
+    /// field and the item rows' own tags are all in frame at once.
+    func testTour06bTagEditor() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+        app.staticTexts["Winter Clothes"].tap()
+        app.buttons["Edit"].tap()
+
+        let field = app.textFields["e.g. fragile, winter"]
+        XCTAssertTrue(scroll(to: field, in: app), "The tag field never came into view")
+        shoot("06b-box-editor-tags")
+
+        let itemField = app.textFields["Tag this item"].firstMatch
+        if scroll(to: itemField, in: app) {
+            shoot("06c-box-editor-item-tags")
+        }
+    }
+
     func testTour07RoomMap() {
         let app = launch()
         assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")

@@ -3,6 +3,14 @@ import Foundation
 /// Everything the box editor draws.
 struct BoxEditorViewState: Equatable {
 
+    /// One tag, ready to draw. Keyed by its lowercased form because that is
+    /// how tags are de-duplicated — two chips differing only in case are one
+    /// tag, and SwiftUI would otherwise be handed a duplicate id.
+    struct TagChip: Equatable, Identifiable {
+        let label: String
+        var id: String { label.lowercased() }
+    }
+
     struct ItemRow: Equatable, Identifiable {
         /// Local to the editor and stable for as long as the row is on screen.
         /// A new item has no database id until it is saved, and SwiftUI still
@@ -13,6 +21,15 @@ struct BoxEditorViewState: Equatable {
         /// "×3", or nil for a single one.
         let quantityLabel: String?
         let isTaken: Bool
+        let tags: [TagChip]
+        /// What is half-typed in this row's tag field. Per row, so typing into
+        /// one item's tags does not fill in every other item's.
+        let tagDraft: String
+        /// False once the item is carrying as many tags as it may. The field
+        /// goes away rather than taking a tag it would then drop — a control
+        /// that accepts input and discards it is worse than one that is not
+        /// there. Android's `TagEditor` settled this.
+        let isTagFieldVisible: Bool
     }
 
     struct IconOption: Equatable, Identifiable {
@@ -53,6 +70,15 @@ struct BoxEditorViewState: Equatable {
     var items: [ItemRow]
     var newItemName: String
     var photo: Photo
+
+    /// The box's own tags. Items carry their own, on the rows.
+    var tags: [TagChip]
+    var tagDraft: String
+    /// False at the cap, for the same reason as `ItemRow.isTagFieldVisible`.
+    var isTagFieldVisible: Bool
+    /// Said in the field's place once it has gone, so the cap is explained
+    /// rather than just enforced.
+    var tagLimitNote: String?
 
     var saveTitle: String
     var isSaveEnabled: Bool

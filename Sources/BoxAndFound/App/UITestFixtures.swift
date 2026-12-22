@@ -177,7 +177,8 @@ final class FixtureInventory:
         icon: String,
         location: String?,
         roomID: String?,
-        imageURL: String?
+        imageURL: String?,
+        tags: [String]
     ) async throws(InventoryFailure) -> Box {
         let box = Box(
             id: makeID("box"),
@@ -186,7 +187,8 @@ final class FixtureInventory:
             location: location,
             icon: icon,
             roomID: roomID,
-            householdID: FixtureInventory.householdID
+            householdID: FixtureInventory.householdID,
+            tags: Tags.normalise(tags)
         )
         boxes.append(box)
         return box
@@ -203,8 +205,18 @@ final class FixtureInventory:
             icon: value(changes.icon, old.icon),
             roomID: value(changes.roomID, old.roomID),
             householdID: old.householdID,
-            items: old.items
+            items: old.items,
+            tags: tagValue(changes.tags, old.tags),
+            type: old.type,
+            parentID: old.parentID
         )
+    }
+
+    /// `.set(nil)` means no tags rather than a null, because the column is
+    /// `not null default '{}'` — the same folding the real write side does.
+    private func tagValue(_ change: FieldChange<[String]>, _ old: [String]) -> [String] {
+        guard case .set(let value) = change else { return old }
+        return Tags.normalise(value ?? [])
     }
 
     func deleteBox(id: String) async throws(InventoryFailure) {
@@ -290,7 +302,8 @@ final class FixtureInventory:
                 position: update.position ?? old.position,
                 isTaken: taken?.isTaken ?? old.isTaken,
                 takenAt: taken == nil ? old.takenAt : taken?.at,
-                takenBy: taken == nil ? old.takenBy : taken?.by
+                takenBy: taken == nil ? old.takenBy : taken?.by,
+                tags: update.tags ?? old.tags
             )
         }
 
@@ -303,7 +316,8 @@ final class FixtureInventory:
                     position: insert.position,
                     isTaken: insert.isTaken,
                     takenAt: insert.takenAt,
-                    takenBy: insert.takenBy
+                    takenBy: insert.takenBy,
+                    tags: insert.tags
                 )
             )
         }
@@ -328,7 +342,8 @@ final class FixtureInventory:
                 position: old.position,
                 isTaken: isTaken,
                 takenAt: isTaken ? ItemSync.timestamp() : nil,
-                takenBy: isTaken ? userID : nil
+                takenBy: isTaken ? userID : nil,
+                tags: old.tags
             )
             boxes[boxIndex] = rebuilt(box, items: items)
             return
@@ -355,7 +370,8 @@ final class FixtureInventory:
                 position: position,
                 isTaken: item.isTaken,
                 takenAt: item.takenAt,
-                takenBy: item.takenBy
+                takenBy: item.takenBy,
+                tags: item.tags
             )
         )
         boxes[toIndex] = rebuilt(boxes[toIndex], items: destination)
@@ -473,7 +489,14 @@ final class FixtureInventory:
             icon: box.icon,
             roomID: box.roomID,
             householdID: box.householdID,
-            items: items
+            items: items,
+            // Carried deliberately. `Box.init` defaults all three, so leaving
+            // them out compiles and silently turns a wardrobe back into an
+            // empty-tagged box at the top level — which is exactly what this
+            // did until tags became editable and a UI test caught it.
+            tags: box.tags,
+            type: box.type,
+            parentID: box.parentID
         )
     }
 }

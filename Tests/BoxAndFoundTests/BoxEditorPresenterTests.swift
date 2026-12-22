@@ -9,7 +9,7 @@ import Testing
 /// touches it is `@MainActor`, so the recorded calls are only ever read from
 /// the same actor that made them.
 private final class StubWriter: InventoryWriting, @unchecked Sendable {
-    var createdBoxes: [(name: String, icon: String, location: String?, roomID: String?, imageURL: String?)] = []
+    var createdBoxes: [(name: String, icon: String, location: String?, roomID: String?, imageURL: String?, tags: [String])] = []
     var boxChanges: [(id: String, changes: BoxChanges)] = []
     var itemPlans: [(boxID: String, plan: ItemSyncPlan)] = []
     var takenCalls: [(itemID: String, isTaken: Bool, userID: String?)] = []
@@ -35,10 +35,11 @@ private final class StubWriter: InventoryWriting, @unchecked Sendable {
         icon: String,
         location: String?,
         roomID: String?,
-        imageURL: String?
+        imageURL: String?,
+        tags: [String]
     ) async throws(InventoryFailure) -> Box {
         if let failure { throw failure }
-        createdBoxes.append((name, icon, location, roomID, imageURL))
+        createdBoxes.append((name, icon, location, roomID, imageURL, tags))
         return Box(
             id: newBoxID,
             name: name,
@@ -46,7 +47,8 @@ private final class StubWriter: InventoryWriting, @unchecked Sendable {
             location: location,
             icon: icon,
             roomID: roomID,
-            householdID: householdID
+            householdID: householdID,
+            tags: tags
         )
     }
 
@@ -244,6 +246,163 @@ struct BoxEditorPresenterTests {
         #expect(writer.itemPlans[0].boxID == "new-box")
         #expect(writer.itemPlans[0].plan.inserts.map(\.name) == ["Scarf"])
         #expect(presenter.viewState.isFinished)
+    }
+
+    // MARK: - Tags
+    //
+    // Typing rules first, then what reaches the writer. The rules are
+    // `Tags`', but the presenter is where they are applied to a half-typed
+    // field, and that is the part a user actually touches.
+
+    @Test("Committing a tag trims it, drops a leading hash, and clears the field")
+    func committingATagNormalisesIt() {
+        let presenter = editor()
+        presenter.tagDraftChanged("  #Fragile  ")
+        presenter.tagCommitted()
+
+        #expect(presenter.viewState.tags.map(\.label) == ["Fragile"])
+        #expect(presenter.viewState.tagDraft == "")
+    }
+
+    /// The field is labelled with a comma, so it has to honour one.
+    @Test("A comma commits two tags at once")
+    func commaSplitsTags() {
+        let presenter = editor()
+        presenter.tagDraftChanged("fragile, winter")
+        presenter.tagCommitted()
+
+        #expect(presenter.viewState.tags.map(\.label) == ["fragile", "winter"])
+    }
+
+    @Test("A tag already carried in another case is not added twice")
+    func duplicateTagsFoldTogether() {
+        let presenter = editor()
+        presenter.tagDraftChanged("Fragile")
+        presenter.tagCommitted()
+        presenter.tagDraftChanged("fragile")
+        presenter.tagCommitted()
+
+        #expect(presenter.viewState.tags.map(\.label) == ["Fragile"])
+    }
+
+    @Test("Committing a blank field does nothing")
+    func blankTagIsRefused() {
+        let presenter = editor()
+        presenter.tagDraftChanged("   ")
+        presenter.tagCommitted()
+
+        #expect(presenter.viewState.tags.isEmpty)
+    }
+
+    @Test("A tag is removed whatever case it is named in")
+    func tagRemovalIsCaseInsensitive() {
+        let presenter = editor()
+        presenter.tagDraftChanged("Fragile")
+        presenter.tagCommitted()
+        presenter.tagRemoved("FRAGILE")
+
+        #expect(presenter.viewState.tags.isEmpty)
+    }
+
+    /// The field goes away at the cap rather than taking a tag it would then
+    /// drop. Android settled this; the note explains the cap in its place.
+    @Test("At the limit the field is replaced by a note")
+    func tagFieldDisappearsAtTheLimit() {
+        let presenter = editor()
+        presenter.tagDraftChanged((1...Tags.maxCount).map { "tag\($0)" }.joined(separator: ","))
+        presenter.tagCommitted()
+
+        #expect(presenter.viewState.tags.count == Tags.maxCount)
+        #expect(presenter.viewState.isTagFieldVisible == false)
+        #expect(presenter.viewState.tagLimitNote != nil)
+    }
+
+    @Test("An existing box's tags are loaded into the editor")
+    func existingTagsAreLoaded() async {
+        let reader = StubReader(
+            box: Box(id: "b1", name: "Winter", householdID: "h1", tags: ["winter", "fragile"])
+        )
+        let presenter = editor(boxID: "b1", reader: reader)
+        await presenter.appeared()
+
+        #expect(presenter.viewState.tags.map(\.label) == ["winter", "fragile"])
+    }
+
+    @Test("Creating a box writes its tags")
+    func creatingWritesTags() async {
+        let writer = StubWriter()
+        let presenter = editor(writer: writer)
+
+        presenter.nameChanged("Winter")
+        presenter.tagDraftChanged("winter")
+        presenter.tagCommitted()
+        await presenter.saveTapped()
+
+        #expect(writer.createdBoxes[0].tags == ["winter"])
+    }
+
+    /// Tapping Save in a toolbar does not reliably blur a text field, so a
+    /// tag someone typed and did not commit must not be silently dropped.
+    @Test("Saving commits a tag left in the field")
+    func savingCommitsALeftOverDraft() async {
+        let writer = StubWriter()
+        let presenter = editor(writer: writer)
+
+        presenter.nameChanged("Winter")
+        presenter.tagDraftChanged("winter")
+        await presenter.saveTapped()
+
+        #expect(writer.createdBoxes[0].tags == ["winter"])
+    }
+
+    @Test("Saving an unchanged box's tags is not a write")
+    func unchangedTagsAreNotWritten() async {
+        let reader = StubReader(box: Box(id: "b1", name: "Winter", householdID: "h1", tags: ["winter"]))
+        let writer = StubWriter()
+        let presenter = editor(boxID: "b1", reader: reader, writer: writer)
+        await presenter.appeared()
+        await presenter.saveTapped()
+
+        #expect(writer.boxChanges.isEmpty)
+    }
+
+    @Test("An item's tags are kept apart from the box's")
+    func itemTagsAreSeparate() {
+        let presenter = editor()
+        presenter.newItemNameChanged("Scarf")
+        presenter.addItemTapped()
+        guard let itemID = presenter.viewState.items.first?.id else {
+            Issue.record("the item was not added")
+            return
+        }
+
+        presenter.tagDraftChanged("box-tag")
+        presenter.tagCommitted()
+        presenter.itemTagDraftChanged(itemID, to: "item-tag")
+        presenter.itemTagCommitted(itemID)
+
+        #expect(presenter.viewState.tags.map(\.label) == ["box-tag"])
+        #expect(presenter.viewState.items[0].tags.map(\.label) == ["item-tag"])
+        #expect(presenter.viewState.items[0].tagDraft == "")
+    }
+
+    @Test("An item's tags reach the item plan")
+    func itemTagsAreWritten() async {
+        let writer = StubWriter()
+        let presenter = editor(writer: writer)
+
+        presenter.nameChanged("Winter")
+        presenter.newItemNameChanged("Scarf")
+        presenter.addItemTapped()
+        guard let itemID = presenter.viewState.items.first?.id else {
+            Issue.record("the item was not added")
+            return
+        }
+        presenter.itemTagDraftChanged(itemID, to: "wool")
+        presenter.itemTagCommitted(itemID)
+        await presenter.saveTapped()
+
+        #expect(writer.itemPlans[0].plan.inserts.map(\.tags) == [["wool"]])
     }
 
     @Test("An icon another client invented is normalised before it is written")
