@@ -335,8 +335,8 @@ its own; they are this client reaching parity.
 |---|---|
 | Storage as a tree — `places`, containers, loose items | **done**, read and write |
 | Tags on boxes and items — the bar, counts, filtering | **done** |
-| Editing tags | next |
-| Containers on the box list | |
+| Editing tags | **done** on boxes and items |
+| Containers on the box list | next |
 | Box detail: quick-add, quantity stepper, move item, undo | |
 
 The table this client reads was renamed while it was being written. `boxes` is
@@ -346,6 +346,21 @@ ever failed on a container: the row was there and the view hid it. Reads go to
 `check_option = cascaded` makes that a guarantee rather than a limitation.
 
 ## Gotchas worth knowing
+
+### A fixture that rebuilds a domain model drops whatever it forgets
+
+`FixtureInventory` builds a `Box` from scratch in `updateBox` and in
+`rebuilt()`, and a `BoxItem` in four more places. `Box.init` defaults `tags`,
+`type` and `parentID`, and `BoxItem.init` defaults `tags`, so every one of
+those sites compiled perfectly while quietly resetting the columns it did not
+mention. Saving a box in a UI test turned a wardrobe back into a top-level box
+and emptied its tags, and nothing failed until tags became editable and a test
+looked.
+
+The fixture is the only inventory the UI tests ever see, so a column it forgets
+is a column no UI test can cover. Whenever a domain model gains a field, grep
+the fixture for every construction of that type before anything else — a
+defaulted initialiser will not tell you, and neither will the compiler.
 
 - **`//` starts a comment in xcconfig, mid-value included.** A URL written
   literally silently becomes `https:`. `Config/Secrets.xcconfig.example`

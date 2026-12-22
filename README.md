@@ -141,6 +141,9 @@ dark appearance, plus a recording of the test run.
 `DEVELOPMENT.md` holds the engineering notes — the architecture, the decisions
 already taken, the milestones, and the constraints this project is built under.
 
+`IPHONE_DUO.md` is a design proposal for the app on Apple's foldable: what the
+larger display should change, and what it deliberately should not.
+
 ## Contributing
 
 This repository is published for reference. It is not accepting issues or pull
