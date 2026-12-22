@@ -32,6 +32,18 @@ final class BoxDetailPresenter: Presenter {
     private var isSendingNudge = false
     private var notice: String?
 
+    private var draftName = ""
+    private var draftQuantity = 1
+    private var isAdding = false
+
+    /// The item being moved, and where it could go. Held here rather than in
+    /// the view because the targets are a read, and a read belongs to the
+    /// presenter however briefly the sheet is up.
+    private var movingItem: BoxItem?
+    private var moveTargets: [Box] = []
+    private var isLoadingTargets = false
+    private var isMoving = false
+
     init(
         boxID: String,
         title: String,
@@ -58,7 +70,42 @@ final class BoxDetailPresenter: Presenter {
             isEditVisible: box != nil,
             content: content,
             nudgeSheet: nudgeSheet,
+            moveSheet: moveSheet,
             notice: notice
+        )
+    }
+
+    private var quickAdd: BoxDetailViewState.QuickAdd {
+        BoxDetailViewState.QuickAdd(
+            name: draftName,
+            quantity: draftQuantity,
+            quantityLabel: "×\(draftQuantity)",
+            isAddEnabled: !draftName.trimmed.isEmpty && !isAdding,
+            isAdding: isAdding
+        )
+    }
+
+    private var moveSheet: BoxDetailViewState.MoveSheet? {
+        guard let movingItem else { return nil }
+        let targets = moveTargets.map { box in
+            BoxDetailViewState.MoveSheet.Target(
+                id: box.id,
+                name: InventoryCopy.boxName(box.name),
+                symbol: BoxSymbols.symbol(forIconKey: box.icon),
+                detail: InventoryCopy.moveTargetDetail(
+                    location: box.location,
+                    itemCount: box.items.count
+                )
+            )
+        }
+        return BoxDetailViewState.MoveSheet(
+            itemName: InventoryCopy.itemName(movingItem.name),
+            targets: targets,
+            isLoadingTargets: isLoadingTargets,
+            isMoving: isMoving,
+            emptyMessage: targets.isEmpty && !isLoadingTargets
+                ? InventoryCopy.noMoveTargets
+                : nil
         )
     }
 
@@ -86,13 +133,17 @@ final class BoxDetailPresenter: Presenter {
                         canAskBack: item.isTaken
                             && item.takenBy != nil
                             && item.takenBy != userID,
-                        tagLine: InventoryCopy.tagLine(item.tags)
+                        tagLine: InventoryCopy.tagLine(item.tags),
+                        // Not while it is out: where something belongs is not
+                        // a thing to change under whoever is holding it.
+                        canMove: !item.isTaken && !busyItemIDs.contains(item.id)
                     )
                 },
                 emptyMessage: box.items.isEmpty ? InventoryCopy.emptyBox : nil,
                 pendingNotes: pending.map {
                     NudgeCopy.pendingNote(itemName: $0.itemName, message: $0.message)
-                }
+                },
+                quickAdd: quickAdd
             )
         )
     }
@@ -144,6 +195,128 @@ final class BoxDetailPresenter: Presenter {
             await load()
         } catch {
             failure = InventoryFailure.from(error)
+        }
+    }
+
+    // MARK: - Quick add
+    //
+    // Putting something in a box is the most frequent thing anyone does to
+    // one, and it used to mean opening the editor, scrolling to the item
+    // section, typing, and saving. This is the same write without the detour.
+
+    func draftNameChanged(_ value: String) { draftName = value }
+
+    func draftQuantityChanged(to value: Int) {
+        draftQuantity = min(max(value, 1), 999)
+    }
+
+    /// Adds what is typed and clears the field for the next thing.
+    ///
+    /// Written straight through, like the taken toggle and for the same
+    /// reason: there is no save button on this screen, so there is nothing for
+    /// a pending change to wait for.
+    func addTapped() async {
+        guard let box, !isAdding else { return }
+        let name = draftName.trimmed
+        guard !name.isEmpty else { return }
+
+        isAdding = true
+        defer { isAdding = false }
+
+        // Appended rather than inserted: dropping it at the top would put it
+        // above items someone deliberately ordered.
+        let plan = ItemSyncPlan(
+            inserts: [
+                ItemInsert(
+                    name: name,
+                    quantity: draftQuantity,
+                    position: ItemSync.nextPosition(after: box.items),
+                    isTaken: false,
+                    takenAt: nil,
+                    takenBy: nil,
+                    tags: []
+                )
+            ],
+            updates: [],
+            deletes: []
+        )
+
+        do {
+            try await writer.applyItemPlan(boxID: box.id, plan: plan)
+            // Cleared only on success, so a failed write does not throw away
+            // what was typed. The count goes back to one either way: the next
+            // thing is one of something else far more often than it is another
+            // six of these.
+            draftName = ""
+            draftQuantity = 1
+            // Re-read rather than patched in place, because the new row needs
+            // the id the server gave it — the taken toggle and nudges both
+            // key off it.
+            await load()
+        } catch {
+            failure = InventoryFailure.from(error)
+        }
+    }
+
+    // MARK: - Moving an item
+
+    /// Opens the sheet and fetches somewhere to put it.
+    func moveTapped(_ itemID: String) async {
+        guard let box, let item = box.items.first(where: { $0.id == itemID }) else { return }
+        movingItem = item
+        moveTargets = []
+        isLoadingTargets = true
+        defer { isLoadingTargets = false }
+
+        do {
+            // Boxes only: an item moves into a box, and a wardrobe holds boxes
+            // rather than socks. Loose items in a container are the storage
+            // screen's business.
+            let places = try await reader.places(householdID: householdID)
+            moveTargets = places
+                .filter(Places.isBox)
+                .filter { $0.id != box.id }
+                .sorted { InventorySort.key($0.name) < InventorySort.key($1.name) }
+        } catch {
+            // The sheet stays up and says there is nowhere to go, rather than
+            // taking over the whole screen with an error: the box itself
+            // loaded fine, and closing the sheet puts things back.
+            moveTargets = []
+        }
+    }
+
+    func dismissMoveTapped() {
+        movingItem = nil
+        moveTargets = []
+        isMoving = false
+    }
+
+    func moveTargetTapped(_ targetBoxID: String) async {
+        guard let movingItem, !isMoving else { return }
+        let targetName = moveTargets.first { $0.id == targetBoxID }?.name
+        isMoving = true
+        defer { isMoving = false }
+
+        do {
+            // Asked rather than assumed, for the same reason quick-add appends:
+            // position 0 would land above whatever order the target already has.
+            let target = try await reader.box(id: targetBoxID)
+            try await writer.moveItem(
+                itemID: movingItem.id,
+                toBoxID: targetBoxID,
+                position: ItemSync.nextPosition(after: target.items)
+            )
+            self.movingItem = nil
+            moveTargets = []
+            notice = InventoryCopy.movedNote(
+                item: InventoryCopy.itemName(movingItem.name),
+                toBox: InventoryCopy.boxName(targetName)
+            )
+            await load()
+        } catch {
+            failure = InventoryFailure.from(error)
+            self.movingItem = nil
+            moveTargets = []
         }
     }
 

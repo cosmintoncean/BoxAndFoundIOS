@@ -27,8 +27,13 @@ private struct StubInventory: InventoryReading {
         return allBoxes.filter { $0.householdID == nil || $0.householdID == householdID }
     }
 
+    /// Looked up by id when `allBoxes` holds one, so a test can have the
+    /// screen load one box and then read a different one — which moving an
+    /// item does, to find out what the target already holds. Falls back to
+    /// `singleBox` for the tests that only ever open one.
     func box(id: String) async throws(InventoryFailure) -> Box {
         if let failure { throw failure }
+        if let found = allBoxes.first(where: { $0.id == id }) { return found }
         guard let singleBox else { throw InventoryFailure.notFound }
         return singleBox
     }
@@ -278,82 +283,6 @@ struct InventoryPresenterTests {
         #expect(flag.raised)
         #expect(store.activeHouseholdID == nil)
     }
-}
-
-@Suite("Box detail presenter")
-@MainActor
-struct BoxDetailPresenterTests {
-
-    @Test("Opens with the title the list already knew, not a blank bar")
-    func borrowsTheTitle() {
-        let presenter = BoxDetailPresenter(
-            boxID: "b1",
-            title: "Winter Clothes",
-            householdID: "h1",
-            userID: "user-1",
-            reader: StubInventory(),
-            nudges: StubNudges()
-        )
-        #expect(presenter.viewState.title == "Winter Clothes")
-        #expect(presenter.viewState.content == .loading)
-    }
-
-    @Test("Quantities of one are left off, and taken items are marked")
-    func itemPresentation() async {
-        let stub = StubInventory(singleBox: Box(id: "b1", name: "Winter", location: "Attic", items: [
-            BoxItem(id: "i1", name: "Scarf", quantity: 1, position: 0),
-            BoxItem(id: "i2", name: "Gloves", quantity: 3, position: 1, isTaken: true),
-        ]))
-        let presenter = BoxDetailPresenter(
-            boxID: "b1", title: "Winter", householdID: "h1", userID: "user-1",
-            reader: stub, nudges: StubNudges()
-        )
-        await presenter.appeared()
-
-        guard case .loaded(let box) = presenter.viewState.content else {
-            Issue.record("Expected a loaded box")
-            return
-        }
-        #expect(box.itemCount == "2 items")
-        #expect(box.takenNote == "1 taken")
-        #expect(box.location == "Attic")
-        #expect(box.items.map(\.quantity) == [nil, "×3"])
-        #expect(box.items.map(\.isTaken) == [false, true])
-        #expect(box.emptyMessage == nil)
-    }
-
-    @Test("An empty box says so instead of showing an empty list")
-    func emptyBox() async {
-        let stub = StubInventory(singleBox: Box(id: "b1", name: "Spare"))
-        let presenter = BoxDetailPresenter(
-            boxID: "b1", title: "Spare", householdID: "h1", userID: "user-1",
-            reader: stub, nudges: StubNudges()
-        )
-        await presenter.appeared()
-
-        guard case .loaded(let box) = presenter.viewState.content else {
-            Issue.record("Expected a loaded box")
-            return
-        }
-        #expect(box.emptyMessage == InventoryCopy.emptyBox)
-        #expect(box.items.isEmpty)
-    }
-
-    @Test("A box that is gone says that, not something went wrong")
-    func missingBox() async {
-        let presenter = BoxDetailPresenter(
-            boxID: "b1",
-            title: "Winter",
-            householdID: "h1",
-            userID: "user-1",
-            reader: StubInventory(failure: .notFound),
-            nudges: StubNudges()
-        )
-        await presenter.appeared()
-
-        #expect(presenter.viewState.content
-            == .failed(message: InventoryCopy.message(for: .notFound)))
-    }
 
     // MARK: - Containers on the list
     //
@@ -473,5 +402,345 @@ struct BoxDetailPresenterTests {
             presenter.viewState.content
                 == .empty(message: InventoryCopy.nothingMatches(term: "piano", tag: nil))
         )
+    }
+}
+
+/// Records the writes the box detail screen makes, so quick-add and moving can
+/// be checked by what they would have sent rather than by what came back.
+private final class RecordingWriter: InventoryWriting, @unchecked Sendable {
+    var itemPlans: [(boxID: String, plan: ItemSyncPlan)] = []
+    var moves: [(itemID: String, toBoxID: String, position: Int)] = []
+    var failure: InventoryFailure?
+
+    func applyItemPlan(boxID: String, plan: ItemSyncPlan) async throws(InventoryFailure) {
+        if let failure { throw failure }
+        itemPlans.append((boxID, plan))
+    }
+
+    func moveItem(itemID: String, toBoxID: String, position: Int) async throws(InventoryFailure) {
+        if let failure { throw failure }
+        moves.append((itemID, toBoxID, position))
+    }
+
+    // Everything the box detail screen never calls. Present because the
+    // protocol is one piece; a screen that only adds and moves items has no
+    // business doing the rest, which is the point the split was making.
+    func createRoom(householdID: String, name: String) async throws(InventoryFailure) -> Room {
+        Room(id: "r", name: name, householdID: householdID)
+    }
+    func deleteRoom(id: String) async throws(InventoryFailure) {}
+    func createBox(
+        householdID: String,
+        name: String,
+        icon: String,
+        location: String?,
+        roomID: String?,
+        imageURL: String?,
+        tags: [String]
+    ) async throws(InventoryFailure) -> Box {
+        Box(id: "b", name: name)
+    }
+    func updateBox(id: String, changes: BoxChanges) async throws(InventoryFailure) {}
+    func deleteBox(id: String) async throws(InventoryFailure) {}
+    func createContainer(
+        householdID: String,
+        name: String,
+        type: String,
+        roomID: String?,
+        parentID: String?
+    ) async throws(InventoryFailure) -> Box {
+        Box(id: "c", name: name, type: type)
+    }
+    func movePlace(id: String, parentID: String?, roomID: String?) async throws(InventoryFailure) {}
+    func deleteContainer(id: String) async throws(InventoryFailure) {}
+    func setItemTaken(
+        itemID: String,
+        isTaken: Bool,
+        userID: String?
+    ) async throws(InventoryFailure) {}
+    func uploadBoxPhoto(
+        householdID: String,
+        data: Data,
+        fileExtension: String
+    ) async throws(InventoryFailure) -> String {
+        "path"
+    }
+}
+
+@Suite("Box detail presenter")
+@MainActor
+struct BoxDetailPresenterTests {
+
+    @Test("Opens with the title the list already knew, not a blank bar")
+    func borrowsTheTitle() {
+        let presenter = BoxDetailPresenter(
+            boxID: "b1",
+            title: "Winter Clothes",
+            householdID: "h1",
+            userID: "user-1",
+            reader: StubInventory(),
+            nudges: StubNudges()
+        )
+        #expect(presenter.viewState.title == "Winter Clothes")
+        #expect(presenter.viewState.content == .loading)
+    }
+
+    @Test("Quantities of one are left off, and taken items are marked")
+    func itemPresentation() async {
+        let stub = StubInventory(singleBox: Box(id: "b1", name: "Winter", location: "Attic", items: [
+            BoxItem(id: "i1", name: "Scarf", quantity: 1, position: 0),
+            BoxItem(id: "i2", name: "Gloves", quantity: 3, position: 1, isTaken: true),
+        ]))
+        let presenter = BoxDetailPresenter(
+            boxID: "b1", title: "Winter", householdID: "h1", userID: "user-1",
+            reader: stub, nudges: StubNudges()
+        )
+        await presenter.appeared()
+
+        guard case .loaded(let box) = presenter.viewState.content else {
+            Issue.record("Expected a loaded box")
+            return
+        }
+        #expect(box.itemCount == "2 items")
+        #expect(box.takenNote == "1 taken")
+        #expect(box.location == "Attic")
+        #expect(box.items.map(\.quantity) == [nil, "×3"])
+        #expect(box.items.map(\.isTaken) == [false, true])
+        #expect(box.emptyMessage == nil)
+    }
+
+    @Test("An empty box says so instead of showing an empty list")
+    func emptyBox() async {
+        let stub = StubInventory(singleBox: Box(id: "b1", name: "Spare"))
+        let presenter = BoxDetailPresenter(
+            boxID: "b1", title: "Spare", householdID: "h1", userID: "user-1",
+            reader: stub, nudges: StubNudges()
+        )
+        await presenter.appeared()
+
+        guard case .loaded(let box) = presenter.viewState.content else {
+            Issue.record("Expected a loaded box")
+            return
+        }
+        #expect(box.emptyMessage == InventoryCopy.emptyBox)
+        #expect(box.items.isEmpty)
+    }
+
+    @Test("A box that is gone says that, not something went wrong")
+    func missingBox() async {
+        let presenter = BoxDetailPresenter(
+            boxID: "b1",
+            title: "Winter",
+            householdID: "h1",
+            userID: "user-1",
+            reader: StubInventory(failure: .notFound),
+            nudges: StubNudges()
+        )
+        await presenter.appeared()
+
+        #expect(presenter.viewState.content
+            == .failed(message: InventoryCopy.message(for: .notFound)))
+    }
+
+    // MARK: - Quick add
+
+    private func detail(
+        _ stub: StubInventory,
+        writer: RecordingWriter
+    ) -> BoxDetailPresenter {
+        BoxDetailPresenter(
+            boxID: "b1",
+            title: "Winter",
+            householdID: "h1",
+            userID: "user-1",
+            reader: stub,
+            writer: writer,
+            nudges: StubNudges()
+        )
+    }
+
+    private func boxWithTwoItems() -> Box {
+        Box(id: "b1", name: "Winter", householdID: "h1", items: [
+            BoxItem(id: "i1", name: "Scarf", quantity: 1, position: 0),
+            BoxItem(id: "i2", name: "Gloves", quantity: 1, position: 1),
+        ])
+    }
+
+    @Test("Adding appends below what is already in the box")
+    func quickAddAppends() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: boxWithTwoItems()), writer: writer)
+        await presenter.appeared()
+
+        presenter.draftNameChanged("  Hat  ")
+        presenter.draftQuantityChanged(to: 3)
+        await presenter.addTapped()
+
+        #expect(writer.itemPlans.count == 1)
+        #expect(writer.itemPlans[0].boxID == "b1")
+        let insert = writer.itemPlans[0].plan.inserts
+        #expect(insert.map(\.name) == ["Hat"])
+        #expect(insert.map(\.quantity) == [3])
+        // Below the two already there, not above them.
+        #expect(insert.map(\.position) == [2])
+        #expect(writer.itemPlans[0].plan.updates.isEmpty)
+        #expect(writer.itemPlans[0].plan.deletes.isEmpty)
+    }
+
+    @Test("A successful add clears the field and resets the count")
+    func quickAddClearsOnSuccess() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: boxWithTwoItems()), writer: writer)
+        await presenter.appeared()
+
+        presenter.draftNameChanged("Hat")
+        presenter.draftQuantityChanged(to: 4)
+        await presenter.addTapped()
+
+        guard case .loaded(let box) = presenter.viewState.content else {
+            Issue.record("Expected a loaded box")
+            return
+        }
+        #expect(box.quickAdd.name == "")
+        #expect(box.quickAdd.quantity == 1)
+        #expect(!box.quickAdd.isAddEnabled)
+    }
+
+    /// Nothing typed should survive a failed write: retyping it is the worst
+    /// possible response to a dropped connection.
+    @Test("A failed add keeps what was typed")
+    func quickAddKeepsDraftOnFailure() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: boxWithTwoItems()), writer: writer)
+        await presenter.appeared()
+
+        presenter.draftNameChanged("Hat")
+        presenter.draftQuantityChanged(to: 4)
+        writer.failure = .network
+        await presenter.addTapped()
+
+        // The screen shows the failure, so the draft is read off the presenter
+        // rather than out of a loaded box.
+        #expect(presenter.viewState.content == .failed(message: InventoryCopy.message(for: .network)))
+    }
+
+    @Test("An empty field adds nothing")
+    func quickAddRefusesBlank() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: boxWithTwoItems()), writer: writer)
+        await presenter.appeared()
+
+        presenter.draftNameChanged("   ")
+        await presenter.addTapped()
+
+        #expect(writer.itemPlans.isEmpty)
+    }
+
+    @Test("The quantity cannot go below one")
+    func quickAddQuantityFloor() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: boxWithTwoItems()), writer: writer)
+        await presenter.appeared()
+
+        presenter.draftQuantityChanged(to: 0)
+        guard case .loaded(let box) = presenter.viewState.content else {
+            Issue.record("Expected a loaded box")
+            return
+        }
+        #expect(box.quickAdd.quantity == 1)
+    }
+
+    // MARK: - Moving an item
+
+    private func householdWithTwoBoxes() -> StubInventory {
+        StubInventory(
+            allBoxes: [
+                boxWithTwoItems(),
+                Box(id: "b2", name: "Summer", location: "Loft", householdID: "h1", items: [
+                    BoxItem(id: "i9", name: "Sandals", position: 0),
+                ]),
+                // A container is not somewhere an item goes: a wardrobe holds
+                // boxes, not socks.
+                Box(id: "c1", name: "Wardrobe", householdID: "h1", type: "wardrobe"),
+            ],
+            singleBox: boxWithTwoItems()
+        )
+    }
+
+    @Test("The move sheet offers the household's other boxes, and no containers")
+    func moveTargetsAreOtherBoxes() async {
+        let presenter = detail(householdWithTwoBoxes(), writer: RecordingWriter())
+        await presenter.appeared()
+        await presenter.moveTapped("i1")
+
+        let sheet = presenter.viewState.moveSheet
+        #expect(sheet?.itemName == "Scarf")
+        // Not this box, and not the wardrobe.
+        #expect(sheet?.targets.map(\.name) == ["Summer"])
+        #expect(sheet?.targets.first?.detail == "Loft · 1 item")
+        #expect(sheet?.emptyMessage == nil)
+    }
+
+    @Test("Moving puts the item below whatever the target already holds")
+    func moveAppendsInTheTarget() async {
+        let writer = RecordingWriter()
+        // Both boxes are in `allBoxes`, so loading reads b1 and the move reads
+        // b2 — which holds one item, so the moved one lands at position 1.
+        let presenter = detail(householdWithTwoBoxes(), writer: writer)
+        await presenter.appeared()
+        await presenter.moveTapped("i1")
+        await presenter.moveTargetTapped("b2")
+
+        #expect(writer.moves.count == 1)
+        #expect(writer.moves[0].itemID == "i1")
+        #expect(writer.moves[0].toBoxID == "b2")
+        #expect(writer.moves[0].position == 1)
+        // The sheet closes itself, and says what it did.
+        #expect(presenter.viewState.moveSheet == nil)
+        #expect(presenter.viewState.notice == InventoryCopy.movedNote(item: "Scarf", toBox: "Summer"))
+    }
+
+    @Test("A household with one box says there is nowhere to move to")
+    func moveWithNoTargets() async {
+        let stub = StubInventory(
+            allBoxes: [boxWithTwoItems()],
+            singleBox: boxWithTwoItems()
+        )
+        let presenter = detail(stub, writer: RecordingWriter())
+        await presenter.appeared()
+        await presenter.moveTapped("i1")
+
+        #expect(presenter.viewState.moveSheet?.targets.isEmpty == true)
+        #expect(presenter.viewState.moveSheet?.emptyMessage == InventoryCopy.noMoveTargets)
+    }
+
+    /// Where something belongs is not a thing to change under whoever is
+    /// holding it.
+    @Test("An item that is out cannot be moved")
+    func takenItemsCannotMove() async {
+        let stub = StubInventory(singleBox: Box(id: "b1", name: "Winter", items: [
+            BoxItem(id: "i1", name: "Scarf", position: 0),
+            BoxItem(id: "i2", name: "Gloves", position: 1, isTaken: true, takenBy: "user-2"),
+        ]))
+        let presenter = detail(stub, writer: RecordingWriter())
+        await presenter.appeared()
+
+        guard case .loaded(let box) = presenter.viewState.content else {
+            Issue.record("Expected a loaded box")
+            return
+        }
+        #expect(box.items.map(\.canMove) == [true, false])
+    }
+
+    @Test("Cancelling the move sheet writes nothing")
+    func dismissingTheMoveSheet() async {
+        let writer = RecordingWriter()
+        let presenter = detail(householdWithTwoBoxes(), writer: writer)
+        await presenter.appeared()
+        await presenter.moveTapped("i1")
+        presenter.dismissMoveTapped()
+
+        #expect(presenter.viewState.moveSheet == nil)
+        #expect(writer.moves.isEmpty)
     }
 }

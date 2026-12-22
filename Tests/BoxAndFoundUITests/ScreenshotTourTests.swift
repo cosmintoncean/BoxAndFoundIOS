@@ -78,6 +78,24 @@ final class ScreenshotTourTests: UITestCase {
         shoot("06-box-editor-items")
     }
 
+    /// The move sheet, which is otherwise only reachable by a long press and
+    /// so is the thing in this app least likely to be looked at.
+    func testTour04bMoveItem() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+        app.staticTexts["Winter Clothes"].tap()
+
+        let scarf = app.staticTexts["Scarf"]
+        assertVisible(scarf, "The box never opened")
+        scarf.press(forDuration: 1.2)
+
+        let move = app.buttons["Move to another box"]
+        guard move.waitForExistence(timeout: 5) else { return }
+        move.tap()
+
+        shoot("04b-move-item", after: app.staticTexts["Tools"])
+    }
+
     /// The tag editor on a box that already carries one, so the chips, the
     /// field and the item rows' own tags are all in frame at once.
     func testTour06bTagEditor() {

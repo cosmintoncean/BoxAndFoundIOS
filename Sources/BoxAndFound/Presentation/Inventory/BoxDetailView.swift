@@ -50,6 +50,14 @@ struct BoxDetailView: View {
                 nudgeSheet(sheet)
             }
         }
+        .sheet(isPresented: Binding(
+            get: { presenter.viewState.moveSheet != nil },
+            set: { if !$0 { presenter.dismissMoveTapped() } }
+        )) {
+            if let sheet = presenter.viewState.moveSheet {
+                moveSheet(sheet)
+            }
+        }
         .onChange(of: isEditing) { _, editing in
             // Coming back from the editor: the box may have been renamed, had
             // items added, or been deleted outright.
@@ -157,8 +165,125 @@ struct BoxDetailView: View {
                         .foregroundStyle(Color.bfTextMuted)
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
+
+                quickAdd(box.quickAdd)
             }
             .padding(20)
+        }
+    }
+
+    /// Below the list, because that is where the next thing in the box goes.
+    ///
+    /// Always on the screen rather than behind a button: it is the most
+    /// frequent thing anyone does to a box, and a sheet for it would be one
+    /// tap of ceremony before every single item.
+    private func quickAdd(_ state: BoxDetailViewState.QuickAdd) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TextField(
+                    InventoryCopy.quickAddPrompt,
+                    text: Binding(
+                        get: { state.name },
+                        set: { presenter.draftNameChanged($0) }
+                    )
+                )
+                .textFieldStyle(.plain)
+                .disabled(state.isAdding)
+                .onSubmit { Task { await presenter.addTapped() } }
+
+                Stepper(
+                    value: Binding(
+                        get: { state.quantity },
+                        set: { presenter.draftQuantityChanged(to: $0) }
+                    ),
+                    in: 1...999
+                ) {
+                    Text(state.quantityLabel)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.bfTextMuted)
+                        .monospacedDigit()
+                }
+                .fixedSize()
+                .disabled(state.isAdding)
+            }
+            .padding(12)
+            .background(Color.bfSurface, in: .rect(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10).stroke(Color.bfBorder, lineWidth: 1)
+            }
+
+            Button {
+                Task { await presenter.addTapped() }
+            } label: {
+                if state.isAdding {
+                    ProgressView().controlSize(.small)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text(InventoryCopy.quickAddButton)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.bfAccent)
+            .disabled(!state.isAddEnabled)
+        }
+    }
+
+    private func moveSheet(_ sheet: BoxDetailViewState.MoveSheet) -> some View {
+        NavigationStack {
+            List {
+                if sheet.isLoadingTargets {
+                    HStack {
+                        Spacer(minLength: 0)
+                        ProgressView()
+                        Spacer(minLength: 0)
+                    }
+                    .listRowBackground(Color.bfSurface)
+                } else if let message = sheet.emptyMessage {
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.bfTextMuted)
+                        .listRowBackground(Color.bfSurface)
+                } else {
+                    ForEach(sheet.targets) { target in
+                        Button {
+                            Task { await presenter.moveTargetTapped(target.id) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: target.symbol)
+                                    .font(.title3)
+                                    .foregroundStyle(Color.bfAccent)
+                                    .frame(width: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(target.name)
+                                        .foregroundStyle(Color.bfText)
+                                    if let detail = target.detail {
+                                        Text(detail)
+                                            .font(.caption)
+                                            .foregroundStyle(Color.bfTextMuted)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(sheet.isMoving)
+                        .listRowBackground(Color.bfSurface)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color.bfBg)
+            .navigationTitle(InventoryCopy.moveTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { presenter.dismissMoveTapped() }
+                        .disabled(sheet.isMoving)
+                }
+            }
         }
     }
 
@@ -279,6 +404,18 @@ struct BoxDetailView: View {
                     Task { await presenter.askBackTapped(item.id) }
                 } label: {
                     Label("Ask for it back", systemImage: "hand.wave")
+                }
+            }
+            // In the context menu rather than as a button on the row: the row
+            // is already a button, and nesting one inside it is the
+            // hit-testing coin toss this project keeps losing. A long press is
+            // also the right weight for a thing done occasionally, next to a
+            // tap that is done constantly.
+            if item.canMove {
+                Button {
+                    Task { await presenter.moveTapped(item.id) }
+                } label: {
+                    Label(InventoryCopy.moveTitle, systemImage: "arrow.right.square")
                 }
             }
         }

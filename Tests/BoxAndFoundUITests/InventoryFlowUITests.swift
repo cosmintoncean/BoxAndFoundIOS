@@ -281,6 +281,58 @@ final class StorageFlowUITests: UITestCase {
     }
 }
 
+/// Adding to a box and moving things between boxes, without the editor.
+final class BoxDetailActionsUITests: UITestCase {
+
+    /// The write that used to mean opening the editor, scrolling, typing and
+    /// saving. The count on the list is the proof it reached the server.
+    func testQuickAddPutsSomethingInTheBox() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+        app.staticTexts["Winter Clothes"].tap()
+        assertVisible(app.staticTexts["Scarf"], "The box never opened")
+
+        let field = app.textFields["Add something to this box"]
+        XCTAssertTrue(scroll(to: field, in: app), "The quick-add field never came into view")
+        field.tap()
+        field.typeText("Hat")
+        app.buttons["Add to box"].tap()
+
+        assertVisible(app.staticTexts["Hat"], "The new item never appeared in the box")
+
+        // Back out and check the list agrees: a row that only looks added is
+        // the failure worth catching here.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        assertVisible(app.staticTexts["3 items"], "The list did not pick up the new item")
+    }
+
+    func testMovingAnItemToAnotherBox() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+        app.staticTexts["Winter Clothes"].tap()
+
+        let scarf = app.staticTexts["Scarf"]
+        assertVisible(scarf, "The box never opened")
+        scarf.press(forDuration: 1.2)
+
+        let move = app.buttons["Move to another box"]
+        assertVisible(move, "The context menu never offered a move")
+        move.tap()
+
+        // Tools is in the garage; the wardrobe is not offered, because an item
+        // goes in a box.
+        let target = app.staticTexts["Tools"]
+        assertVisible(target, "The move sheet never listed another box")
+        XCTAssertFalse(app.staticTexts["Wardrobe"].exists, "A container was offered as a target")
+        target.tap()
+
+        assertVisible(
+            app.staticTexts["1 item"],
+            "The box did not lose the item it gave away"
+        )
+    }
+}
+
 /// Containers on the box list, and the two rules that decide what it shows.
 final class ContainersOnTheListUITests: UITestCase {
 

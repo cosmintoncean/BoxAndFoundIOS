@@ -34,6 +34,27 @@ enum InventoryCopy {
         return list.isEmpty ? nil : list.joined(separator: " \u{00B7} ")
     }
 
+    // MARK: - Quick add and moving
+
+    static let quickAddPrompt = "Add something to this box"
+    static let quickAddButton = "Add to box"
+    static let moveTitle = "Move to another box"
+
+    /// Said in the target list's place when this household has one box.
+    static let noMoveTargets = "This is the only box in this household."
+
+    /// What a move target row says under its name: where the box is, and how
+    /// much is already in it.
+    static func moveTargetDetail(location: String?, itemCount: Int) -> String? {
+        let count = itemCount == 1 ? "1 item" : "\(itemCount) items"
+        guard let location = location?.trimmed.nilIfEmpty else { return count }
+        return "\(location) \u{00B7} \(count)"
+    }
+
+    static func movedNote(item: String, toBox: String) -> String {
+        "Moved \(item) to \(toBox)."
+    }
+
     static func noResults(for term: String) -> String {
         "Nothing matches \u{201C}\(term)\u{201D}."
     }

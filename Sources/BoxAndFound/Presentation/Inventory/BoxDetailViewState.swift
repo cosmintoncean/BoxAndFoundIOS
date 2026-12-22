@@ -19,6 +19,42 @@ struct BoxDetailViewState: Equatable {
         /// has none. Already worded, because `InventoryCopy` owns the
         /// separator and a view should not be choosing punctuation.
         let tagLine: String?
+        /// False while anything on this row is being written, and for an item
+        /// that is out: moving something someone is holding would change where
+        /// it belongs under them.
+        let canMove: Bool
+    }
+
+    /// Adding something to a box without opening the editor.
+    ///
+    /// On the screen rather than behind a button: putting a thing in a box is
+    /// the most frequent thing anyone does to one, and it used to mean opening
+    /// the whole editor, scrolling to the item section and saving.
+    struct QuickAdd: Equatable {
+        let name: String
+        let quantity: Int
+        let quantityLabel: String
+        let isAddEnabled: Bool
+        let isAdding: Bool
+    }
+
+    /// Choosing where an item goes, once "move" has been tapped on a row.
+    struct MoveSheet: Equatable {
+        let itemName: String
+        let targets: [Target]
+        let isLoadingTargets: Bool
+        let isMoving: Bool
+        /// Said in the list's place when this is the household's only box:
+        /// there is nowhere to move anything to, which is worth saying rather
+        /// than showing an empty list.
+        let emptyMessage: String?
+
+        struct Target: Equatable, Identifiable {
+            let id: String
+            let name: String
+            let symbol: String
+            let detail: String?
+        }
     }
 
     /// The sheet for asking an item back.
@@ -50,6 +86,8 @@ struct BoxDetailViewState: Equatable {
         /// Requests pointed at this person for items in this box, already
         /// worded — "Cosmin asked for the Scarf back".
         let pendingNotes: [String]
+        /// Below the list, where the next thing to go in the box is typed.
+        let quickAdd: QuickAdd
     }
 
     enum Content: Equatable {
@@ -63,6 +101,7 @@ struct BoxDetailViewState: Equatable {
     var isEditVisible: Bool
     var content: Content
     var nudgeSheet: NudgeSheet?
+    var moveSheet: MoveSheet?
     /// Said once, after a request goes out.
     var notice: String?
 }

@@ -336,8 +336,10 @@ its own; they are this client reaching parity.
 | Storage as a tree — `places`, containers, loose items | **done**, read and write |
 | Tags on boxes and items — the bar, counts, filtering | **done** |
 | Editing tags | **done** on boxes and items |
-| Containers on the box list | next |
-| Box detail: quick-add, quantity stepper, move item, undo | |
+| Containers on the box list | **done** |
+| Box detail: quick-add and move item | **done** |
+| Box detail: editing one item in place (name, quantity, tags) | next |
+| Undoing a removed item row | |
 
 The table this client reads was renamed while it was being written. `boxes` is
 now a view over `places` filtered to `type = 'box'`, which is why nothing here
