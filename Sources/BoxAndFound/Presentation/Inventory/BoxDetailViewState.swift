@@ -38,6 +38,37 @@ struct BoxDetailViewState: Equatable {
         let isAdding: Bool
     }
 
+    /// One tag on the item sheet.
+    ///
+    /// Its own type rather than the editor's: each screen owns its UI models,
+    /// and a chip here is tapped to remove where the editor's does the same on
+    /// a different screen. Sharing one would couple the two.
+    struct TagChip: Equatable, Identifiable {
+        let label: String
+        var id: String { label.lowercased() }
+    }
+
+    /// Editing one item without opening the whole box editor.
+    ///
+    /// A name typed wrong, a count that turns out to be six rather than four,
+    /// a tag worth putting on one thing: all of it used to mean opening the
+    /// editor, or deleting the item and typing it again.
+    struct ItemSheet: Equatable {
+        let itemID: String
+        let name: String
+        let quantity: Int
+        let quantityLabel: String
+        let tags: [TagChip]
+        let tagDraft: String
+        /// False at the cap, as everywhere else tags are typed.
+        let isTagFieldVisible: Bool
+        let tagLimitNote: String?
+        /// A blank name is not a rename: the sheet refuses it rather than
+        /// writing an item with no name at all.
+        let isSaveEnabled: Bool
+        let isSaving: Bool
+    }
+
     /// Choosing where an item goes, once "move" has been tapped on a row.
     struct MoveSheet: Equatable {
         let itemName: String
@@ -102,6 +133,7 @@ struct BoxDetailViewState: Equatable {
     var content: Content
     var nudgeSheet: NudgeSheet?
     var moveSheet: MoveSheet?
+    var itemSheet: ItemSheet?
     /// Said once, after a request goes out.
     var notice: String?
 }

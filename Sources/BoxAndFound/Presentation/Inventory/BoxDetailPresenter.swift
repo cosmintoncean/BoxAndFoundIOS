@@ -44,6 +44,16 @@ final class BoxDetailPresenter: Presenter {
     private var isLoadingTargets = false
     private var isMoving = false
 
+    /// The item open in the edit sheet, and the draft of it. Kept apart from
+    /// the row so cancelling costs nothing and saving can write only what
+    /// actually differs.
+    private var editingItem: BoxItem?
+    private var editName = ""
+    private var editQuantity = 1
+    private var editTags: [String] = []
+    private var editTagDraft = ""
+    private var isSavingItem = false
+
     init(
         boxID: String,
         title: String,
@@ -71,7 +81,24 @@ final class BoxDetailPresenter: Presenter {
             content: content,
             nudgeSheet: nudgeSheet,
             moveSheet: moveSheet,
+            itemSheet: itemSheet,
             notice: notice
+        )
+    }
+
+    private var itemSheet: BoxDetailViewState.ItemSheet? {
+        guard let editingItem else { return nil }
+        return BoxDetailViewState.ItemSheet(
+            itemID: editingItem.id,
+            name: editName,
+            quantity: editQuantity,
+            quantityLabel: "×\(editQuantity)",
+            tags: editTags.map { BoxDetailViewState.TagChip(label: $0) },
+            tagDraft: editTagDraft,
+            isTagFieldVisible: editTags.count < Tags.maxCount,
+            tagLimitNote: editTags.count >= Tags.maxCount ? InventoryCopy.tagLimitNote : nil,
+            isSaveEnabled: !editName.trimmed.isEmpty && !isSavingItem,
+            isSaving: isSavingItem
         )
     }
 
@@ -254,6 +281,90 @@ final class BoxDetailPresenter: Presenter {
             // key off it.
             await load()
         } catch {
+            failure = InventoryFailure.from(error)
+        }
+    }
+
+    // MARK: - Editing one item
+    //
+    // A name typed wrong, a count that turns out to be six rather than four, a
+    // tag worth putting on one thing in the box: all of it used to mean opening
+    // the whole box editor, or deleting the item and typing it again.
+
+    func editTapped(_ itemID: String) {
+        guard let box, let item = box.items.first(where: { $0.id == itemID }) else { return }
+        editingItem = item
+        editName = item.name ?? ""
+        editQuantity = item.quantity
+        editTags = Tags.normalise(item.tags)
+        editTagDraft = ""
+        isSavingItem = false
+    }
+
+    func editNameChanged(_ value: String) { editName = value }
+
+    func editQuantityChanged(to value: Int) {
+        editQuantity = min(max(value, 1), 999)
+    }
+
+    func editTagDraftChanged(_ value: String) { editTagDraft = value }
+
+    func editTagCommitted() {
+        guard !editTagDraft.trimmed.isEmpty else { return }
+        editTags = Tags.normalise(editTags + Tags.normalise(typed: editTagDraft))
+        editTagDraft = ""
+    }
+
+    func editTagRemoved(_ label: String) {
+        editTags.removeAll { $0.caseInsensitiveCompare(label) == .orderedSame }
+    }
+
+    func dismissItemSheetTapped() {
+        editingItem = nil
+        editTagDraft = ""
+        isSavingItem = false
+    }
+
+    /// Writes only the fields that actually differ, on that one row.
+    ///
+    /// So a member editing another item in the same box is left alone, and an
+    /// untouched field is not rewritten with what it already said. This is
+    /// `ItemSync`'s whole argument applied to a single row.
+    func saveItemTapped() async {
+        guard let box, let item = editingItem, !isSavingItem else { return }
+
+        // A tag typed and not committed is still a tag someone meant to add.
+        editTagCommitted()
+
+        let name = editName.trimmed
+        // A blank name is not an instruction to clear one.
+        guard !name.isEmpty else { return }
+
+        var update = ItemUpdate(id: item.id)
+        if name != item.name { update.name = name }
+        if editQuantity != item.quantity { update.quantity = editQuantity }
+        if editTags != Tags.normalise(item.tags) { update.tags = editTags }
+
+        // Nothing to say: close rather than write a no-op.
+        guard !update.isEmpty else {
+            dismissItemSheetTapped()
+            return
+        }
+
+        isSavingItem = true
+        defer { isSavingItem = false }
+
+        do {
+            try await writer.applyItemPlan(
+                boxID: box.id,
+                plan: ItemSyncPlan(inserts: [], updates: [update], deletes: [])
+            )
+            editingItem = nil
+            editTagDraft = ""
+            await load()
+        } catch {
+            // The sheet stays up with the draft intact, so nothing typed is
+            // lost to a dropped connection.
             failure = InventoryFailure.from(error)
         }
     }

@@ -306,6 +306,39 @@ final class BoxDetailActionsUITests: UITestCase {
         assertVisible(app.staticTexts["3 items"], "The list did not pick up the new item")
     }
 
+    /// Renaming and recounting one item without the editor. The count on the
+    /// row is the proof it was written rather than only typed.
+    func testEditingOneItemInPlace() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+        app.staticTexts["Winter Clothes"].tap()
+
+        let scarf = app.staticTexts["Scarf"]
+        assertVisible(scarf, "The box never opened")
+        scarf.press(forDuration: 1.2)
+
+        let edit = app.buttons["Edit item"]
+        assertVisible(edit, "The context menu never offered an edit")
+        edit.tap()
+
+        let name = app.textFields["Name"]
+        assertVisible(name, "The item sheet never appeared")
+        name.tap()
+        // Deleted a character at a time rather than through the selection
+        // menu, which needs a long press to land on a field that is already
+        // first responder and is the flakiest thing in XCUITest.
+        let existing = (name.value as? String) ?? ""
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        name.typeText("Wool scarf")
+
+        // Scarf is one of one in the fixture, so one increment makes it two.
+        app.steppers.firstMatch.buttons["Increment"].tap()
+        app.buttons["Save item"].tap()
+
+        assertVisible(app.staticTexts["Wool scarf"], "The rename never reached the box")
+        XCTAssertTrue(app.staticTexts["×2"].exists, "The new quantity was not written")
+    }
+
     func testMovingAnItemToAnotherBox() {
         let app = launch()
         assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")

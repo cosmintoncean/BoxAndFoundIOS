@@ -58,6 +58,14 @@ struct BoxDetailView: View {
                 moveSheet(sheet)
             }
         }
+        .sheet(isPresented: Binding(
+            get: { presenter.viewState.itemSheet != nil },
+            set: { if !$0 { presenter.dismissItemSheetTapped() } }
+        )) {
+            if let sheet = presenter.viewState.itemSheet {
+                itemSheet(sheet)
+            }
+        }
         .onChange(of: isEditing) { _, editing in
             // Coming back from the editor: the box may have been renamed, had
             // items added, or been deleted outright.
@@ -226,6 +234,113 @@ struct BoxDetailView: View {
             .buttonStyle(.borderedProminent)
             .tint(.bfAccent)
             .disabled(!state.isAddEnabled)
+        }
+    }
+
+    /// Name, count and tags on one item.
+    ///
+    /// A `Form`, like the box editor, because it is the same kind of thing at
+    /// a smaller scale and the two should not look like different apps.
+    private func itemSheet(_ sheet: BoxDetailViewState.ItemSheet) -> some View {
+        NavigationStack {
+            Form {
+                Section("Item") {
+                    TextField("Name", text: Binding(
+                        get: { sheet.name },
+                        set: { presenter.editNameChanged($0) }
+                    ))
+                    .disabled(sheet.isSaving)
+
+                    Stepper(
+                        value: Binding(
+                            get: { sheet.quantity },
+                            set: { presenter.editQuantityChanged(to: $0) }
+                        ),
+                        in: 1...999
+                    ) {
+                        HStack {
+                            Text("Quantity")
+                                .foregroundStyle(Color.bfText)
+                            Spacer(minLength: 0)
+                            Text(sheet.quantityLabel)
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(Color.bfTextMuted)
+                                .monospacedDigit()
+                        }
+                    }
+                    .disabled(sheet.isSaving)
+                }
+
+                Section("Tags") {
+                    if !sheet.tags.isEmpty {
+                        TagFlow(spacing: 6, lineSpacing: 6) {
+                            ForEach(sheet.tags) { tag in
+                                Button {
+                                    presenter.editTagRemoved(tag.label)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(tag.label)
+                                            .font(.caption.weight(.medium))
+                                        Image(systemName: "xmark")
+                                            .font(.caption2)
+                                            .foregroundStyle(Color.bfTextMuted)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(Color.bfSurface2))
+                                    .foregroundStyle(Color.bfText)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove tag \(tag.label)")
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    if sheet.isTagFieldVisible {
+                        HStack {
+                            TextField(
+                                InventoryCopy.tagFieldPrompt,
+                                text: Binding(
+                                    get: { sheet.tagDraft },
+                                    set: { presenter.editTagDraftChanged($0) }
+                                )
+                            )
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .onSubmit { presenter.editTagCommitted() }
+
+                            Button("Add tag") { presenter.editTagCommitted() }
+                                .disabled(sheet.tagDraft.trimmed.isEmpty)
+                        }
+                        .disabled(sheet.isSaving)
+                    } else if let note = sheet.tagLimitNote {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(Color.bfTextMuted)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.bfBg)
+            .navigationTitle("Edit item")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { presenter.dismissItemSheetTapped() }
+                        .disabled(sheet.isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if sheet.isSaving {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Save item") {
+                            Task { await presenter.saveItemTapped() }
+                        }
+                        .disabled(!sheet.isSaveEnabled)
+                    }
+                }
+            }
         }
     }
 
@@ -399,6 +514,13 @@ struct BoxDetailView: View {
         .accessibilityLabel(item.isTaken ? "\(item.name), taken" : item.name)
         .accessibilityHint(item.isTaken ? "Put it back" : "Take it")
         .contextMenu {
+            // First, because it is the one people will come looking for: a
+            // tap already takes the item, so there is no other way in.
+            Button {
+                presenter.editTapped(item.id)
+            } label: {
+                Label("Edit item", systemImage: "pencil")
+            }
             if item.canAskBack {
                 Button {
                     Task { await presenter.askBackTapped(item.id) }

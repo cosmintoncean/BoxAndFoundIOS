@@ -732,6 +732,137 @@ struct BoxDetailPresenterTests {
         #expect(box.items.map(\.canMove) == [true, false])
     }
 
+    // MARK: - Editing one item
+    //
+    // The rule that matters is the one `ItemSync` exists for, applied to a
+    // single row: write only what differs, so a member editing another item in
+    // the same box is left alone.
+
+    private func taggedBox() -> Box {
+        Box(id: "b1", name: "Winter", householdID: "h1", items: [
+            BoxItem(id: "i1", name: "Scarf", quantity: 2, position: 0, tags: ["winter"]),
+        ])
+    }
+
+    @Test("The sheet opens on what the item already says")
+    func itemSheetOpensPopulated() async {
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: RecordingWriter())
+        await presenter.appeared()
+        presenter.editTapped("i1")
+
+        let sheet = presenter.viewState.itemSheet
+        #expect(sheet?.itemID == "i1")
+        #expect(sheet?.name == "Scarf")
+        #expect(sheet?.quantity == 2)
+        #expect(sheet?.quantityLabel == "×2")
+        #expect(sheet?.tags.map(\.label) == ["winter"])
+        #expect(sheet?.isSaveEnabled == true)
+    }
+
+    @Test("Changing only the quantity writes only the quantity")
+    func editWritesOnlyWhatChanged() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: writer)
+        await presenter.appeared()
+        presenter.editTapped("i1")
+        presenter.editQuantityChanged(to: 6)
+        await presenter.saveItemTapped()
+
+        #expect(writer.itemPlans.count == 1)
+        let updates = writer.itemPlans[0].plan.updates
+        #expect(updates.count == 1)
+        #expect(updates[0].id == "i1")
+        #expect(updates[0].quantity == 6)
+        // Untouched, so not rewritten with what it already said.
+        #expect(updates[0].name == nil)
+        #expect(updates[0].tags == nil)
+        #expect(updates[0].position == nil)
+        #expect(presenter.viewState.itemSheet == nil)
+    }
+
+    @Test("A name and a tag change travel together, on one row")
+    func editWritesNameAndTags() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: writer)
+        await presenter.appeared()
+        presenter.editTapped("i1")
+        presenter.editNameChanged("Wool scarf")
+        presenter.editTagDraftChanged("fragile")
+        presenter.editTagCommitted()
+        await presenter.saveItemTapped()
+
+        let updates = writer.itemPlans[0].plan.updates
+        #expect(updates[0].name == "Wool scarf")
+        #expect(updates[0].tags == ["winter", "fragile"])
+        #expect(updates[0].quantity == nil)
+    }
+
+    /// Opening the sheet and closing it again is not an edit.
+    @Test("Saving with nothing changed writes nothing and closes")
+    func editWithNoChangesWritesNothing() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: writer)
+        await presenter.appeared()
+        presenter.editTapped("i1")
+        await presenter.saveItemTapped()
+
+        #expect(writer.itemPlans.isEmpty)
+        #expect(presenter.viewState.itemSheet == nil)
+    }
+
+    /// Tapping Save in a toolbar does not reliably blur a text field on iOS.
+    @Test("Saving commits a tag left in the field")
+    func editCommitsLeftOverTagDraft() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: writer)
+        await presenter.appeared()
+        presenter.editTapped("i1")
+        presenter.editTagDraftChanged("fragile")
+        await presenter.saveItemTapped()
+
+        #expect(writer.itemPlans[0].plan.updates[0].tags == ["winter", "fragile"])
+    }
+
+    @Test("A blank name is refused rather than written")
+    func editRefusesABlankName() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: writer)
+        await presenter.appeared()
+        presenter.editTapped("i1")
+        presenter.editNameChanged("   ")
+        await presenter.saveItemTapped()
+
+        #expect(writer.itemPlans.isEmpty)
+        // Still open, so the name can be put back.
+        #expect(presenter.viewState.itemSheet != nil)
+        #expect(presenter.viewState.itemSheet?.isSaveEnabled == false)
+    }
+
+    @Test("Removing a tag in the sheet writes the shorter list")
+    func editRemovesATag() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: writer)
+        await presenter.appeared()
+        presenter.editTapped("i1")
+        presenter.editTagRemoved("WINTER")
+        await presenter.saveItemTapped()
+
+        #expect(writer.itemPlans[0].plan.updates[0].tags == [])
+    }
+
+    @Test("Cancelling the item sheet writes nothing")
+    func dismissingTheItemSheet() async {
+        let writer = RecordingWriter()
+        let presenter = detail(StubInventory(singleBox: taggedBox()), writer: writer)
+        await presenter.appeared()
+        presenter.editTapped("i1")
+        presenter.editNameChanged("Something else")
+        presenter.dismissItemSheetTapped()
+
+        #expect(presenter.viewState.itemSheet == nil)
+        #expect(writer.itemPlans.isEmpty)
+    }
+
     @Test("Cancelling the move sheet writes nothing")
     func dismissingTheMoveSheet() async {
         let writer = RecordingWriter()

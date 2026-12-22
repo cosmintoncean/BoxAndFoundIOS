@@ -338,8 +338,8 @@ its own; they are this client reaching parity.
 | Editing tags | **done** on boxes and items |
 | Containers on the box list | **done** |
 | Box detail: quick-add and move item | **done** |
-| Box detail: editing one item in place (name, quantity, tags) | next |
-| Undoing a removed item row | |
+| Box detail: editing one item in place (name, quantity, tags) | **done** |
+| Undoing a removed item row | next |
 
 The table this client reads was renamed while it was being written. `boxes` is
 now a view over `places` filtered to `type = 'box'`, which is why nothing here

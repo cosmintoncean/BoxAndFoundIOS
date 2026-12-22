@@ -78,6 +78,23 @@ final class ScreenshotTourTests: UITestCase {
         shoot("06-box-editor-items")
     }
 
+    /// The item sheet: name, count and tags on one thing in the box.
+    func testTour04cEditItem() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+        app.staticTexts["Winter Clothes"].tap()
+
+        let scarf = app.staticTexts["Scarf"]
+        assertVisible(scarf, "The box never opened")
+        scarf.press(forDuration: 1.2)
+
+        let edit = app.buttons["Edit item"]
+        guard edit.waitForExistence(timeout: 5) else { return }
+        edit.tap()
+
+        shoot("04c-edit-item", after: app.textFields["Name"])
+    }
+
     /// The move sheet, which is otherwise only reachable by a long press and
     /// so is the thing in this app least likely to be looked at.
     func testTour04bMoveItem() {
