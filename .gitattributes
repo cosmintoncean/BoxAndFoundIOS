@@ -1,1 +1,8 @@
 * text=auto eol=lf
+
+# Explicit, although `text=auto` would detect these anyway: this repo is
+# authored on Windows, and a screenshot quietly line-ending-normalised is a
+# corrupt file that nothing complains about until someone opens the README.
+*.png binary
+*.jpg binary
+*.mp4 binary

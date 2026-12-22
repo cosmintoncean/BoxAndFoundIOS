@@ -1,0 +1,22 @@
+Copyright © 2026 Cosmin Toncean. All rights reserved.
+
+This source code is published so that it can be read. No licence to use it is
+granted.
+
+You may view this repository and its history. You may not copy, modify, merge,
+publish, distribute, sublicense, sell, or create derivative works from any part
+of it, and you may not use it to build or operate a service, without prior
+written permission from the copyright holder.
+
+Nothing here grants any right in the Box & Found name, logo, artwork, or in the
+Box & Found service itself.
+
+Third-party dependencies resolved by this project — including supabase-swift —
+remain under their own licences, which are not affected by this notice.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

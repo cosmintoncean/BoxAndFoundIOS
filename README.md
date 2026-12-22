@@ -1,16 +1,20 @@
 # Box & Found for iOS
 
+[![Build](https://github.com/cosmintoncean/BoxAndFoundIOS/actions/workflows/ios.yml/badge.svg)](https://github.com/cosmintoncean/BoxAndFoundIOS/actions/workflows/ios.yml)
+![Swift 6.0](https://img.shields.io/badge/Swift-6.0-F05138.svg)
+![iOS 17+](https://img.shields.io/badge/iOS-17%2B-1575F9.svg)
+![License](https://img.shields.io/badge/license-All%20rights%20reserved-lightgrey.svg)
+
 A native iOS app for keeping track of everything you store, wherever you store
 it.
 
 Box & Found helps households organise physical belongings, track storage
 locations, and keep an inventory of what is inside every box.
 
-This repository contains the native SwiftUI application, built to work
-alongside the existing Box & Found web and Android applications through a
-shared backend. It is a new *client*, not a new *system*: all three apps read
-and write the same Postgres tables under the same row-level security, so a box
-packed on a phone is the same box in a browser.
+This repository contains the native SwiftUI client. It integrates with the
+existing Box & Found platform, sharing accounts, inventory and household data
+across web, Android and iOS — so a box packed on a phone is the same box in a
+browser.
 
 ## Features
 
@@ -41,12 +45,12 @@ The application is under active development.
 | Inventory and search | Complete |
 | Box and item management | Complete |
 | Nested storage and containers | Complete |
-| Room maps | Complete, viewing only |
 | Household sharing and invitations | Complete |
-| Notifications and reminders | Complete, in the app |
-| Tags | Filtering complete, editing pending |
-| Push notifications | Pending — needs an Apple Developer Program account |
-| Premium subscriptions | Pending — needs an Apple Developer Program account |
+| In-app notifications and reminders | Complete |
+| Tags | Viewing and filtering complete; editing in progress |
+| Room maps | Viewing supported; editing planned |
+| Push notifications | Planned |
+| Premium subscriptions | Not yet implemented |
 | Offline cache and account deletion | Planned |
 | App Store release | Planned |
 
@@ -55,27 +59,99 @@ The application is under active development.
 - Swift 6
 - SwiftUI
 - iOS 17+
-- Supabase — authentication, Postgres, storage and realtime
+- Supabase — authentication, database, storage and realtime
 - XcodeGen
 - Swift Testing, and XCTest for the UI suite
 
-The iOS application shares its backend with the Box & Found web and Android
-clients.
+## Architecture
 
-## Development
+MVP, with the layers held apart by what each is allowed to import. The domain
+layer holds the entities and rules and imports nothing but `Foundation`. The
+data layer is the only one that knows Supabase exists, and trades in domain
+types at its boundary. The presentation layer is one presenter per screen, one
+UI model per presenter, and a passive view that draws it — the view owns no
+state and sends every action back as an intent, so a whole screen's behaviour
+is testable by calling methods and reading a view state.
 
-The project uses XcodeGen to generate its Xcode project from `project.yml`, so
-the `.xcodeproj` is never committed. GitHub Actions builds and tests the app on
-macOS runners; the suite is currently 286 unit tests and 26 UI tests that drive
-the real screens in a simulator.
+`DEVELOPMENT.md` covers this properly, including why the presenter looks the
+way it does under SwiftUI.
+
+## Getting started
+
+**Requirements**
+
+- macOS with Xcode 26
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+- A Supabase project, for its URL and anon key
+
+**Steps**
+
+1. Clone the repository.
+
+   ```sh
+   git clone https://github.com/cosmintoncean/BoxAndFoundIOS.git
+   cd BoxAndFoundIOS
+   ```
+
+2. Install XcodeGen.
+
+   ```sh
+   brew install xcodegen
+   ```
+
+3. Copy the configuration template.
+
+   ```sh
+   cp Config/Secrets.xcconfig.example Config/Secrets.xcconfig
+   ```
+
+4. Fill in `Config/Secrets.xcconfig` — at minimum `SUPABASE_URL` and
+   `SUPABASE_ANON_KEY`. The file is gitignored, and its comments explain each
+   value, including why the URL is written around a `SLASH` variable.
+
+5. Generate the Xcode project.
+
+   ```sh
+   xcodegen generate
+   ```
+
+6. Open it and run.
+
+   ```sh
+   open BoxAndFound.xcodeproj
+   ```
+
+The project is generated from `project.yml`, so `BoxAndFound.xcodeproj` is
+never committed. If a `.pbxproj` ever shows up in a diff, XcodeGen has been
+bypassed — run step 5 instead.
+
+## Testing
+
+GitHub Actions builds and tests the app on macOS runners. The suite is
+currently 286 unit tests and 26 UI tests that drive the real screens in a
+simulator, so it catches a view that will not render or a navigation
+destination that never fires, not only a presenter that computes the wrong
+thing.
 
 Every run also uploads a gallery: a screenshot of each screen in both light and
-dark appearance, plus a recording of the test run. `DEVELOPMENT.md` explains
-why that matters here, along with the architecture and the decisions behind it.
+dark appearance, plus a recording of the test run.
 
-Building it yourself needs a Mac with Xcode 26, `xcodegen`, and a
-`Config/Secrets.xcconfig` holding a Supabase URL and anon key — see
-`Config/Secrets.xcconfig.example`.
+## Documentation
+
+`DEVELOPMENT.md` holds the engineering notes — the architecture, the decisions
+already taken, the milestones, and the constraints this project is built under.
+
+## Contributing
+
+This repository is published for reference. It is not accepting issues or pull
+requests.
+
+## License
+
+Copyright © 2026 Cosmin Toncean. All rights reserved.
+
+The source is published so it can be read. It is not licensed for reuse,
+redistribution or derivative works. See [LICENSE](LICENSE).
 
 ## Links
 
