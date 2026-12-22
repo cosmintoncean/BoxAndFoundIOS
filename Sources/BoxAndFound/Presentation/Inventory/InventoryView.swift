@@ -243,6 +243,14 @@ struct InventoryView: View {
                 tagBar(state)
                 ForEach(sections) { section in
                     Section {
+                        // Above the boxes, because a container is a place and
+                        // the boxes beside it are in the room, not in it.
+                        ForEach(section.containers) { container in
+                            NavigationLink(value: Route.storage(.container(id: container.id))) {
+                                containerRow(container)
+                            }
+                            .listRowBackground(Color.bfSurface)
+                        }
                         ForEach(section.boxes) { box in
                             NavigationLink(value: Route.box(box)) {
                                 boxRow(box)
@@ -280,6 +288,34 @@ struct InventoryView: View {
             .scrollContentBackground(.hidden)
             .background(Color.bfBg)
         }
+    }
+
+    /// A wardrobe or shelf on the box list.
+    ///
+    /// Deliberately close to `boxRow` but not the same: the symbol is tinted
+    /// green rather than the accent, which is the one cue that says this opens
+    /// a place rather than a box. The storage screen already tints containers
+    /// this way, so the two screens agree.
+    private func containerRow(_ container: InventoryViewState.ContainerRow) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: container.symbol)
+                .font(.title3)
+                .foregroundStyle(Color.bfGreen)
+                .frame(width: 32)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(container.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Color.bfText)
+
+                if let contents = container.contents {
+                    Text(contents)
+                        .font(.caption)
+                        .foregroundStyle(Color.bfTextMuted)
+                }
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     private func boxRow(_ box: InventoryViewState.BoxRow) -> some View {

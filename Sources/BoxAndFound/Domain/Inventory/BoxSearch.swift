@@ -16,6 +16,11 @@ struct RoomGroup: Equatable, Identifiable, Sendable {
     /// Nil for the group of boxes with no room — `boxes.room_id` is nullable.
     let room: Room?
     let matches: [BoxMatch]
+    /// The wardrobes and shelves in this room, drawn above its boxes.
+    ///
+    /// Defaulted so the screens that only ever wanted boxes — and the tests
+    /// written before containers reached this list — are unaffected.
+    var containers: [Box] = []
 
     var id: String { room?.id ?? "" }
 }
@@ -51,22 +56,45 @@ enum BoxSearch {
     /// Groups boxes under their room, in the order the web client renders
     /// them: rooms by name, the unassigned group last, boxes by name within
     /// each.
-    static func groupByRoom(rooms: [Room], matches: [BoxMatch]) -> [RoomGroup] {
+    static func groupByRoom(
+        rooms: [Room],
+        matches: [BoxMatch],
+        containers: [Box] = []
+    ) -> [RoomGroup] {
         let sortedRooms = rooms.sorted { InventorySort.key($0.name) < InventorySort.key($1.name) }
         let byRoom = Dictionary(grouping: matches) { $0.box.roomID }
+        // Grouped the same way as boxes, and correct at any depth: every place
+        // carries the room it ultimately sits in, so a box inside a wardrobe
+        // inside the attic still says "attic".
+        let containersByRoom = Dictionary(grouping: containers) { $0.roomID }
 
         let roomGroups = sortedRooms.map { room in
-            RoomGroup(room: room, matches: sortedByBoxName(byRoom[room.id] ?? []))
+            RoomGroup(
+                room: room,
+                matches: sortedByBoxName(byRoom[room.id] ?? []),
+                containers: sortedByName(containersByRoom[room.id] ?? [])
+            )
         }
 
         // Anything whose room_id is nil, or points at a room this household
         // can no longer see, still has to appear somewhere.
         let knownRoomIDs = Set(rooms.map(\.id))
-        let unassigned = sortedByBoxName(
-            matches.filter { $0.box.roomID.map { !knownRoomIDs.contains($0) } ?? true }
-        )
+        let isUnassigned = { (roomID: String?) in roomID.map { !knownRoomIDs.contains($0) } ?? true }
+        let unassigned = sortedByBoxName(matches.filter { isUnassigned($0.box.roomID) })
+        let unassignedContainers = sortedByName(containers.filter { isUnassigned($0.roomID) })
 
-        return unassigned.isEmpty ? roomGroups : roomGroups + [RoomGroup(room: nil, matches: unassigned)]
+        guard unassigned.isEmpty, unassignedContainers.isEmpty else {
+            return roomGroups + [
+                RoomGroup(room: nil, matches: unassigned, containers: unassignedContainers)
+            ]
+        }
+        return roomGroups
+    }
+
+    /// The same ordering `sortedByBoxName` gives a box, for a place that is
+    /// not wrapped in a match.
+    private static func sortedByName(_ places: [Box]) -> [Box] {
+        places.sorted { InventorySort.key($0.name) < InventorySort.key($1.name) }
     }
 
     private static func contains(_ haystack: String?, _ needle: String) -> Bool {

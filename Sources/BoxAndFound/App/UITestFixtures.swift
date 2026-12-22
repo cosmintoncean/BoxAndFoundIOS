@@ -91,11 +91,7 @@ final class FixtureInventory:
                 ),
                 BoxItem(id: "item-gloves", name: "Gloves", quantity: 2, position: 1),
             ],
-            tags: ["winter"],
-            // Inside the wardrobe below. The box list shows it under the Attic
-            // either way: every place carries the room it ultimately sits in,
-            // however deep that is.
-            parentID: "container-wardrobe"
+            tags: ["winter"]
         ),
         Box(
             id: "box-tools",
@@ -112,6 +108,21 @@ final class FixtureInventory:
             name: "Spare Box",
             icon: "cardbox",
             householdID: FixtureInventory.householdID
+        ),
+        // Inside the wardrobe, and the reason the box list has two rules.
+        //
+        // Browsing the attic shows the wardrobe and Winter Clothes, but not
+        // this: it is in the wardrobe, not in the room. Searching for it finds
+        // it anyway, because a filter flattens. One box at each level is the
+        // least a fixture can be and still prove both.
+        Box(
+            id: "box-knits",
+            name: "Knitwear",
+            icon: "cardbox",
+            roomID: "room-attic",
+            householdID: FixtureInventory.householdID,
+            items: [BoxItem(id: "item-jumper", name: "Jumper", quantity: 1, position: 0)],
+            parentID: "container-wardrobe"
         ),
         // Storage nests, so the fixtures have to: a wardrobe in the attic,
         // with a box inside it and a coat loose on its rail.

@@ -54,7 +54,7 @@ final class InventoryPresenter: Presenter {
             searchTerm: searchTerm,
             // Nothing to search in an empty or broken household, and a search
             // field over an error message is just clutter.
-            isSearchVisible: !boxes.isEmpty && failure == nil,
+            isSearchVisible: hasSomethingToList && failure == nil,
             tags: tagChips,
             content: content
         )
@@ -73,17 +73,43 @@ final class InventoryPresenter: Presenter {
         }
     }
 
+    /// Whether this household has anything the list would draw a row for.
+    ///
+    /// Not `places.isEmpty`: every room carries a hidden holder for the items
+    /// loose in it, so `places` is never empty for a household with a room and
+    /// would call an empty household full.
+    private var hasSomethingToList: Bool {
+        !boxes.isEmpty || places.contains(where: Places.isContainer)
+    }
+
     private var content: InventoryViewState.Content {
         if isLoading { return .loading }
         if let failure { return .failed(message: InventoryCopy.message(for: failure)) }
         if households.isEmpty { return .empty(message: InventoryCopy.noHouseholds) }
-        if boxes.isEmpty { return .empty(message: InventoryCopy.noBoxes) }
+        // A household whose only storage is a wardrobe is not an empty
+        // household any more: the list has a row to draw for it.
+        if !hasSomethingToList { return .empty(message: InventoryCopy.noBoxes) }
+
+        // Browsing shows a room's top level — the wardrobe, not the four boxes
+        // inside it — because that is the only arrangement in which drawing a
+        // container is worth anything. Filtering flattens instead: a hit three
+        // containers deep has to be reachable without opening all three.
+        let isFiltering = !searchTerm.trimmed.isEmpty || activeTag != nil
+        let searchable = isFiltering ? boxes : boxes.filter { $0.parentID == nil }
+        let allContainers = places.filter(Places.isContainer)
 
         // A tag narrows a search rather than replacing it: both are ways of
         // saying "not all of them", and they compose.
-        let matches = BoxSearch.filter(boxes, term: searchTerm)
+        let matches = BoxSearch.filter(searchable, term: searchTerm)
             .filter { Tags.boxHasTag($0.box, tag: activeTag) }
-        guard !matches.isEmpty else {
+        let containers = isFiltering
+            ? BoxSearch.filter(allContainers, term: searchTerm)
+                .filter { Tags.boxHasTag($0.box, tag: activeTag) }
+                .map(\.box)
+            : allContainers.filter { $0.parentID == nil }
+
+        // Both are results, so an empty list means neither matched.
+        guard !matches.isEmpty || !containers.isEmpty else {
             return .empty(
                 message: InventoryCopy.nothingMatches(term: searchTerm.trimmed, tag: activeTag)
             )
@@ -91,15 +117,38 @@ final class InventoryPresenter: Presenter {
 
         let isSearching = !searchTerm.trimmed.isEmpty
         return .sections(
-            BoxSearch.groupByRoom(rooms: rooms, matches: matches).map { group in
+            BoxSearch.groupByRoom(
+                rooms: rooms,
+                matches: matches,
+                containers: containers
+            )
+            // A room with neither is a heading over nothing. Rooms are not
+            // filtered out before grouping because an empty one still has to
+            // appear while browsing — only a filter may hide a room.
+            .filter { !isFiltering || !$0.matches.isEmpty || !$0.containers.isEmpty }
+            .map { group in
                 InventoryViewState.RoomSection(
                     // The unassigned group has no room, so no id of its own.
                     id: group.room?.id ?? "unassigned",
                     title: InventoryCopy.roomName(group.room?.name),
                     roomID: group.room?.id,
+                    containers: group.containers.map(containerRow),
                     boxes: group.matches.map { row(for: $0, isSearching: isSearching) }
                 )
             }
+        )
+    }
+
+    private func containerRow(for container: Box) -> InventoryViewState.ContainerRow {
+        let contents = Places.contents(of: container, in: places)
+        return InventoryViewState.ContainerRow(
+            id: container.id,
+            name: InventoryCopy.boxName(container.name),
+            symbol: ContainerLook.symbol(for: container.type),
+            // Counted at any depth, which is what someone scanning the list
+            // wants to know: a wardrobe holding a box of twelve things is not
+            // usefully described as holding one thing.
+            contents: contents.total > 0 ? StorageCopy.contents(contents) : nil
         )
     }
 

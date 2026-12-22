@@ -29,11 +29,29 @@ struct InventoryViewState: Equatable {
         let matchNote: String?
     }
 
+    /// A wardrobe, shelf or drawer on the box list.
+    ///
+    /// Not a `BoxRow`: it goes somewhere else when tapped — into the storage
+    /// level rather than a box's items — and says how much it holds rather
+    /// than how many items are in it. Sharing a row type would mean a flag
+    /// deciding which of two screens a tap opens, which is the kind of thing
+    /// that gets it wrong once and then stays wrong.
+    struct ContainerRow: Hashable, Identifiable {
+        let id: String
+        let name: String
+        let symbol: String
+        /// "3 boxes · 2 loose items", or nil when it is empty.
+        let contents: String?
+    }
+
     struct RoomSection: Equatable, Identifiable {
         let id: String
         let title: String
         /// Nil for the unassigned group: it is not a room, so it has no map.
         let roomID: String?
+        /// Above the boxes, because a container is a place and the boxes are
+        /// things in the room beside it rather than things in it.
+        var containers: [ContainerRow] = []
         let boxes: [BoxRow]
     }
 

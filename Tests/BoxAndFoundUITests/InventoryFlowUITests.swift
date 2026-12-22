@@ -274,10 +274,57 @@ final class StorageFlowUITests: UITestCase {
 
         // Its own item is loose in it; the box inside it is a thing to open.
         assertVisible(app.staticTexts["Winter coat"], "The container never pushed")
-        XCTAssertTrue(app.staticTexts["Winter Clothes"].exists, "The nested box was not listed")
+        XCTAssertTrue(app.staticTexts["Knitwear"].exists, "The nested box was not listed")
 
-        app.staticTexts["Winter Clothes"].tap()
-        assertVisible(app.staticTexts["Scarf"], "The box would not open from inside a container")
+        app.staticTexts["Knitwear"].tap()
+        assertVisible(app.staticTexts["Jumper"], "The box would not open from inside a container")
+    }
+}
+
+/// Containers on the box list, and the two rules that decide what it shows.
+final class ContainersOnTheListUITests: UITestCase {
+
+    /// Browsing shows a room's top level: the wardrobe, and the box beside it
+    /// in the room — but not the box inside the wardrobe, which is what the
+    /// wardrobe row is for.
+    func testBrowsingShowsTheContainerAndNotWhatIsInIt() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+
+        XCTAssertTrue(app.staticTexts["Wardrobe"].exists, "The container never reached the list")
+        XCTAssertFalse(
+            app.staticTexts["Knitwear"].exists,
+            "A box inside the wardrobe was listed as though it were in the room"
+        )
+    }
+
+    /// A filter flattens, because a hit three containers deep has to be
+    /// reachable without opening all three.
+    func testSearchingFindsABoxInsideAContainer() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+
+        let search = app.searchFields.firstMatch
+        assertVisible(search, "The search field never appeared")
+        search.tap()
+        search.typeText("Knitwear")
+
+        assertVisible(
+            app.staticTexts["Knitwear"],
+            "A search did not reach a box inside a container"
+        )
+    }
+
+    /// The row is a way into the tree, not a second way into a box.
+    func testTappingAContainerOpensIt() {
+        let app = launch()
+        assertVisible(app.staticTexts["Winter Clothes"], "The box list never appeared")
+
+        app.staticTexts["Wardrobe"].tap()
+        assertVisible(
+            app.staticTexts["Winter coat"],
+            "The container row did not open the storage level"
+        )
     }
 }
 

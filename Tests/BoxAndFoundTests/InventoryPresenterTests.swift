@@ -354,4 +354,124 @@ struct BoxDetailPresenterTests {
         #expect(presenter.viewState.content
             == .failed(message: InventoryCopy.message(for: .notFound)))
     }
+
+    // MARK: - Containers on the list
+    //
+    // Two rules, and they disagree on purpose. Browsing shows a room's top
+    // level, because that is the only arrangement in which drawing a container
+    // is worth anything. Filtering flattens, because a hit three containers
+    // deep has to be reachable without opening all three.
+
+    /// The household every test below shares: an attic holding a wardrobe and
+    /// a box, with a second box inside the wardrobe.
+    private func nestedStub() -> StubInventory {
+        StubInventory(
+            allHouseholds: [household("h1", "Home")],
+            allRooms: [Room(id: "r1", name: "Attic", householdID: "h1")],
+            allBoxes: [
+                Box(id: "b1", name: "Winter", roomID: "r1", householdID: "h1"),
+                Box(
+                    id: "b2",
+                    name: "Knitwear",
+                    roomID: "r1",
+                    householdID: "h1",
+                    parentID: "c1"
+                ),
+                Box(
+                    id: "c1",
+                    name: "Wardrobe",
+                    roomID: "r1",
+                    householdID: "h1",
+                    items: [BoxItem(id: "i1", name: "Coat", position: 0)],
+                    type: "wardrobe"
+                ),
+            ]
+        )
+    }
+
+    private func sections(
+        _ presenter: InventoryPresenter
+    ) -> [InventoryViewState.RoomSection]? {
+        guard case .sections(let sections) = presenter.viewState.content else {
+            Issue.record("Expected sections, got \(presenter.viewState.content)")
+            return nil
+        }
+        return sections
+    }
+
+    @Test("Browsing lists a container and not what is inside it")
+    func browsingShowsTopLevelOnly() async {
+        let presenter = makePresenter(nestedStub())
+        await presenter.appeared()
+
+        guard let sections = sections(presenter) else { return }
+        #expect(sections.count == 1)
+        #expect(sections[0].containers.map(\.name) == ["Wardrobe"])
+        // Knitwear is in the wardrobe, so the wardrobe row stands for it.
+        #expect(sections[0].boxes.map(\.name) == ["Winter"])
+    }
+
+    /// At any depth, which is what someone scanning the list wants: a wardrobe
+    /// holding a box of twelve things is not usefully "1 thing".
+    @Test("A container row says how much it holds")
+    func containerRowCountsItsContents() async {
+        let presenter = makePresenter(nestedStub())
+        await presenter.appeared()
+
+        guard let sections = sections(presenter) else { return }
+        #expect(sections[0].containers[0].contents == "1 box · 1 loose")
+    }
+
+    @Test("Searching reaches a box inside a container")
+    func searchingFlattens() async {
+        let presenter = makePresenter(nestedStub())
+        await presenter.appeared()
+        presenter.searchChanged("Knitwear")
+
+        guard let sections = sections(presenter) else { return }
+        #expect(sections.flatMap { $0.boxes.map(\.name) } == ["Knitwear"])
+    }
+
+    @Test("A container is a result in its own right")
+    func containersAreSearchable() async {
+        let presenter = makePresenter(nestedStub())
+        await presenter.appeared()
+        presenter.searchChanged("Wardrobe")
+
+        guard let sections = sections(presenter) else { return }
+        #expect(sections.flatMap { $0.containers.map(\.name) } == ["Wardrobe"])
+        #expect(sections.allSatisfy { $0.boxes.isEmpty })
+    }
+
+    /// The hidden per-room holder for loose items is a place but never a row,
+    /// so a household whose only real storage is a wardrobe must still list it
+    /// rather than claim to be empty.
+    @Test("A household with a container but no boxes is not empty")
+    func containerOnlyHouseholdIsNotEmpty() async {
+        let stub = StubInventory(
+            allHouseholds: [household("h1", "Home")],
+            allRooms: [Room(id: "r1", name: "Attic", householdID: "h1")],
+            allBoxes: [
+                Box(id: "c1", name: "Wardrobe", roomID: "r1", householdID: "h1", type: "wardrobe"),
+            ]
+        )
+        let presenter = makePresenter(stub)
+        await presenter.appeared()
+
+        #expect(presenter.viewState.isSearchVisible)
+        guard let sections = sections(presenter) else { return }
+        #expect(sections[0].containers.map(\.name) == ["Wardrobe"])
+    }
+
+    @Test("A search matching nothing at all still says so")
+    func nothingMatchesEvenWithContainers() async {
+        let presenter = makePresenter(nestedStub())
+        await presenter.appeared()
+        presenter.searchChanged("piano")
+
+        #expect(
+            presenter.viewState.content
+                == .empty(message: InventoryCopy.nothingMatches(term: "piano", tag: nil))
+        )
+    }
 }
